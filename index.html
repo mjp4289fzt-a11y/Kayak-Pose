@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Kayak Pose 0.2</title>
+<title>Kayak Pose 0.3</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--muted:#9fb0c6;--line:#26364d;--accent:#65d6b3}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf4ff;font:15px system-ui,-apple-system,Segoe UI,sans-serif}
@@ -31,8 +31,8 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 </head>
 <body>
 <main>
-  <h1>Kayak Pose <span style="color:var(--accent)">0.2</span></h1>
-  <p class="sub">Detección corporal, seguimiento de región y estabilización temporal experimental.</p>
+  <h1>Kayak Pose <span style="color:var(--accent)">0.3</span></h1>
+  <p class="sub">Seguimiento del tren superior con puntos discretos y contorno más visible.</p>
 
   <section class="panel">
     <div class="row">
@@ -57,33 +57,26 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   </section>
 
   <section class="panel">
-    <b>Ajustes de seguimiento</b>
+    <b>Detección</b>
     <div class="controls" style="margin-top:12px">
-      <div class="control">
-        <label for="smooth">Estabilización: <b id="smoothVal">0.35</b></label>
-        <input id="smooth" type="range" min="0.15" max="0.85" step="0.05" value="0.35">
-        <small>Más alto = puntos más estables, pero puede retrasar movimientos rápidos.</small>
-      </div>
       <div class="control">
         <label for="confidence">Confianza mínima: <b id="confidenceVal">0.45</b></label>
         <input id="confidence" type="range" min="0.1" max="0.9" step="0.05" value="0.45">
-        <small>Los puntos menos fiables no se actualizan ni se dibujan.</small>
+        <small>Los puntos poco fiables se ocultan. No se aplica suavizado ni recorte automático.</small>
       </div>
-    </div>
-    <div class="row" style="margin-top:12px">
-      <label class="check"><input id="autoCrop" type="checkbox" checked> Seguimiento y recorte automático experimental</label>
     </div>
   </section>
 
   <section class="panel">
     <b>Qué cambia en esta versión</b>
     <ul class="hint">
-      <li>Suavizado temporal de coordenadas para reducir saltos.</li>
-      <li>Seguimiento de una región alrededor del cuerpo, usando la detección anterior como guía.</li>
-      <li>Filtro de confianza por articulación y recuperación a imagen completa si se pierde el cuerpo.</li>
-      <li>CSV con coordenadas normalizadas respecto al fotograma original y confianza.</li>
+      <li>Detección en el fotograma completo, sin recorte automático.</li>
+      <li>Sin suavizado temporal para conservar la velocidad y amplitud del movimiento.</li>
+      <li>Visualización centrada en cabeza, hombros, codos, muñecas y caderas; se excluyen las piernas.</li>
+      <li>Puntos más pequeños y líneas más gruesas para distinguir mejor el contorno corporal.</li>
+      <li>CSV limitado a los puntos del tren superior y la cadera.</li>
     </ul>
-    <p class="hint"><b>Importante:</b> es un prototipo experimental 2D. El recorte no recupera detalle que no exista en el vídeo y el suavizado puede ocultar parte de movimientos rápidos. Las coordenadas no son mediciones biomecánicas validadas ni reconstrucción 3D física.</p>
+    <p class="hint"><b>Importante:</b> es un prototipo experimental 2D. Al no aplicar suavizado, los puntos pueden fluctuar si la detección falla; se muestran solo articulaciones con confianza suficiente. Las coordenadas no son mediciones biomecánicas validadas ni reconstrucción 3D física.</p>
   </section>
 </main>
 
@@ -99,18 +92,20 @@ const fileInput = document.getElementById("videoFile");
 const playBtn = document.getElementById("playBtn");
 const csvBtn = document.getElementById("csvBtn");
 const statusEl = document.getElementById("status");
-const smoothInput = document.getElementById("smooth");
 const confidenceInput = document.getElementById("confidence");
-const autoCropInput = document.getElementById("autoCrop");
 
 let landmarker = null, raf = 0, lastVideoTime = -1, lastTimestamp = -1;
-let rows = [], smoothed = null, roi = null, lostFrames = 0, lastFrameAt = 0;
-let analysisFrames = 0, analysisStart = 0, lastReliable = 0;
+let rows = [], lastFrameAt = 0;
+let analysisFrames = 0, analysisStart = 0;
 const names = ["nose","left_eye_inner","left_eye","left_eye_outer","right_eye_inner","right_eye","right_eye_outer","left_ear","right_ear","mouth_left","mouth_right","left_shoulder","right_shoulder","left_elbow","right_elbow","left_wrist","right_wrist","left_pinky","right_pinky","left_index","right_index","left_thumb","right_thumb","left_hip","right_hip","left_knee","right_knee","left_ankle","right_ankle","left_heel","right_heel","left_foot_index","right_foot_index"];
+// Solo articulaciones útiles y normalmente visibles por encima de la bañera.
+const upperBodyIndices = [0,11,12,13,14,15,16,23,24];
 const connections = [
-[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],
-[23,25],[25,27],[24,26],[26,28],[27,29],[29,31],[28,30],[30,32],
-[15,17],[15,19],[15,21],[16,18],[16,20],[16,22]
+  [11,12],             // hombros
+  [11,13],[13,15],     // brazo izquierdo
+  [12,14],[14,16],     // brazo derecho
+  [11,23],[12,24],     // laterales del tronco
+  [23,24]              // caderas
 ];
 
 function setStatus(s){statusEl.textContent=s}
@@ -122,7 +117,6 @@ function resizeOverlay(){
 }
 window.addEventListener("resize",resizeOverlay);
 video.addEventListener("loadedmetadata",()=>{resizeOverlay();ctx.clearRect(0,0,overlay.width,overlay.height)});
-smoothInput.addEventListener("input",()=>document.getElementById("smoothVal").textContent=Number(smoothInput.value).toFixed(2));
 confidenceInput.addEventListener("input",()=>document.getElementById("confidenceVal").textContent=Number(confidenceInput.value).toFixed(2));
 
 async function loadModel(){
@@ -146,7 +140,7 @@ async function loadModel(){
 }
 fileInput.addEventListener("change",async()=>{
   const f=fileInput.files?.[0]; if(!f)return;
-  stopLoop(); rows=[];smoothed=null;roi=null;lostFrames=0;lastVideoTime=-1;lastTimestamp=-1;
+  stopLoop(); rows=[];lastVideoTime=-1;lastTimestamp=-1;
   video.src=URL.createObjectURL(f);video.load();
   csvBtn.disabled=true;playBtn.disabled=true;
   try{await loadModel();playBtn.disabled=false;setStatus("Vídeo listo. Para mejores resultados, prueba primero un clip de 5–10 segundos.");}
@@ -159,48 +153,7 @@ playBtn.addEventListener("click",async()=>{
 });
 video.addEventListener("ended",()=>{stopLoop();playBtn.textContent="Reproducir";csvBtn.disabled=rows.length===0;setStatus(`Análisis terminado. ${rows.length} muestras guardadas. Puedes exportar el CSV.`)});
 function stopLoop(){if(raf)cancelAnimationFrame(raf);raf=0}
-function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
-function initialRoi(){return {x:0,y:0,w:1,h:1}}
-function cropFromPose(lms){
-  const valid=lms.filter(p=>(p.visibility??1)>=0.35);
-  if(valid.length<6)return null;
-  let minX=Math.min(...valid.map(p=>p.x)),maxX=Math.max(...valid.map(p=>p.x));
-  let minY=Math.min(...valid.map(p=>p.y)),maxY=Math.max(...valid.map(p=>p.y));
-  const bw=Math.max(0.08,maxX-minX),bh=Math.max(0.12,maxY-minY);
-  const padX=bw*0.55+0.035,padY=bh*0.45+0.035;
-  let x=clamp(minX-padX,0,1),y=clamp(minY-padY,0,1);
-  let right=clamp(maxX+padX,0,1),bottom=clamp(maxY+padY,0,1);
-  // Maintain a useful landscape crop while keeping the full detected body.
-  let w=right-x,h=bottom-y;
-  const targetAspect=1.0;
-  const videoAspect=video.videoWidth/video.videoHeight;
-  const desiredW=Math.max(w,h*targetAspect/videoAspect);
-  const desiredH=Math.max(h,w*videoAspect/targetAspect);
-  const cx=(x+right)/2,cy=(y+bottom)/2;
-  w=Math.min(1,desiredW);h=Math.min(1,desiredH);
-  x=clamp(cx-w/2,0,1-w);y=clamp(cy-h/2,0,1-h);
-  return {x,y,w,h};
-}
-function smoothLandmarks(raw){
-  const alpha=Number(smoothInput.value);
-  const minConf=Number(confidenceInput.value);
-  if(!smoothed)smoothed=raw.map(p=>({x:p.x,y:p.y,z:p.z??0,v:p.visibility??1,p:p.presence??1}));
-  else raw.forEach((p,i)=>{
-    const conf=Math.min(p.visibility??1,p.presence??1);
-    if(conf>=minConf){
-      // A confidence-aware EMA: low-confidence points move more cautiously.
-      const a=alpha*(0.45+0.55*conf);
-      smoothed[i].x=smoothed[i].x*(1-a)+p.x*a;
-      smoothed[i].y=smoothed[i].y*(1-a)+p.y*a;
-      smoothed[i].z=(smoothed[i].z??0)*(1-a)+(p.z??0)*a;
-      smoothed[i].v=p.visibility??1;smoothed[i].p=p.presence??1;
-    }else{
-      smoothed[i].v=conf;smoothed[i].p=conf;
-    }
-  });
-  return smoothed;
-}
-function drawPose(lms, crop){
+function drawPose(lms){
   resizeOverlay();
   ctx.clearRect(0,0,overlay.width,overlay.height);
   const dpr=overlay.width/(video.getBoundingClientRect().width||1);
@@ -210,59 +163,53 @@ function drawPose(lms, crop){
   const dispW=vw*scale,dispH=vh*scale;
   const offX=(box.width-dispW)/2,offY=(box.height-dispH)/2;
   const toScreen=p=>({x:(p.x*vw*scale+offX)*dpr,y:(p.y*vh*scale+offY)*dpr});
-  ctx.lineWidth=2.5*dpr;ctx.strokeStyle="#65d6b3";ctx.fillStyle="#f8d36b";
+  const minConf=Number(confidenceInput.value);
+  // Línea gruesa y oscura debajo para mantener contraste sobre agua y ropa.
   for(const [a,b] of connections){
-    if((lms[a]?.v??1)<Number(confidenceInput.value)||(lms[b]?.v??1)<Number(confidenceInput.value))continue;
-    const A=toScreen(lms[a]),B=toScreen(lms[b]);
-    ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);ctx.stroke();
+    const A0=lms[a],B0=lms[b];
+    if(!A0||!B0||Math.min(A0.v??1,A0.p??1,B0.v??1,B0.p??1)<minConf)continue;
+    const A=toScreen(A0),B=toScreen(B0);
+    ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);
+    ctx.lineCap="round";ctx.lineJoin="round";ctx.lineWidth=6*dpr;ctx.strokeStyle="rgba(3,12,20,0.82)";ctx.stroke();
+    ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);
+    ctx.lineWidth=3.6*dpr;ctx.strokeStyle="#65d6b3";ctx.stroke();
   }
   let count=0;
-  lms.forEach((p)=>{
-    if((p.v??1)<Number(confidenceInput.value))return;
+  upperBodyIndices.forEach(i=>{
+    const p=lms[i];if(!p||Math.min(p.v??1,p.p??1)<minConf)return;
     count++;const q=toScreen(p);
-    ctx.beginPath();ctx.arc(q.x,q.y,3.8*dpr,0,Math.PI*2);ctx.fill();
+    ctx.beginPath();ctx.arc(q.x,q.y,2.1*dpr,0,Math.PI*2);
+    ctx.fillStyle="#f8d36b";ctx.fill();
+    ctx.lineWidth=1.1*dpr;ctx.strokeStyle="#07111d";ctx.stroke();
   });
-  document.getElementById("visible").textContent=count+"/33";
-}
-function mapCropLandmarks(lms,c){
-  return lms.map(p=>({...p,x:c.x+p.x*c.w,y:c.y+p.y*c.h}));
-}
-function updateRoi(next){
-  if(!next)return;
-  if(!roi){roi=next;return}
-  const a=0.35;
-  roi={x:roi.x*(1-a)+next.x*a,y:roi.y*(1-a)+next.y*a,w:roi.w*(1-a)+next.w*a,h:roi.h*(1-a)+next.h*a};
+  document.getElementById("visible").textContent=count+"/"+upperBodyIndices.length;
 }
 function loop(now){
   if(video.paused||video.ended){stopLoop();return}
   if(video.currentTime!==lastVideoTime){
     const ts=Math.max(Math.round(video.currentTime*1000),lastTimestamp+1);
     lastVideoTime=video.currentTime;lastTimestamp=ts;
-    const useCrop=autoCropInput.checked&&roi&&lostFrames<8;
-    const c=useCrop?roi:initialRoi();
-    const sx=Math.round(c.x*video.videoWidth),sy=Math.round(c.y*video.videoHeight);
-    const sw=Math.max(1,Math.round(c.w*video.videoWidth)),sh=Math.max(1,Math.round(c.h*video.videoHeight));
-    const maxSide=960,scale=Math.min(1,maxSide/Math.max(sw,sh));
-    processCanvas.width=Math.max(1,Math.round(sw*scale));processCanvas.height=Math.max(1,Math.round(sh*scale));
-    pctx.drawImage(video,sx,sy,sw,sh,0,0,processCanvas.width,processCanvas.height);
+    // Se analiza el fotograma completo. Solo se reduce la resolución de entrada
+    // para que el navegador móvil pueda procesarlo con mayor fluidez.
+    const maxSide=960,scale=Math.min(1,maxSide/Math.max(video.videoWidth,video.videoHeight));
+    processCanvas.width=Math.max(1,Math.round(video.videoWidth*scale));
+    processCanvas.height=Math.max(1,Math.round(video.videoHeight*scale));
+    pctx.drawImage(video,0,0,processCanvas.width,processCanvas.height);
     try{
       const result=landmarker.detectForVideo(processCanvas,ts);
       const raw=result.landmarks?.[0];
       if(raw){
-        let full=mapCropLandmarks(raw,c);
-        const reliable=full.filter(p=>Math.min(p.visibility??1,p.presence??1)>=Number(confidenceInput.value)).length;
-        if(reliable>=5){
-          lostFrames=0;lastReliable=reliable;
-          const sm=smoothLandmarks(full);
-          drawPose(sm,c);
-          const next=cropFromPose(full);if(autoCropInput.checked)updateRoi(next);
-          document.getElementById("mode").textContent=useCrop?"Seguimiento":"Completa";
-          rows.push({time:video.currentTime,points:sm.map((p,i)=>({name:names[i],x:p.x,y:p.y,z:p.z,visibility:p.v,presence:p.p}))});
-        }else{lostFrames++;document.getElementById("mode").textContent="Buscando"}
-        document.getElementById("visible").textContent=reliable+"/33";
+        const full=raw.map(p=>({x:p.x,y:p.y,z:p.z??0,v:p.visibility??1,p:p.presence??1}));
+        const minConf=Number(confidenceInput.value);
+        const reliable=upperBodyIndices.filter(i=>Math.min(full[i]?.v??0,full[i]?.p??0)>=minConf).length;
+        drawPose(full);
+        document.getElementById("mode").textContent="Completa";
+        rows.push({time:video.currentTime,points:upperBodyIndices.map(i=>({name:names[i],x:full[i].x,y:full[i].y,z:full[i].z,visibility:full[i].v,presence:full[i].p}))});
+        document.getElementById("visible").textContent=reliable+"/"+upperBodyIndices.length;
       }else{
-        lostFrames++;document.getElementById("mode").textContent="Buscando";
-        if(lostFrames>8){roi=null;smoothed=null;ctx.clearRect(0,0,overlay.width,overlay.height)}
+        ctx.clearRect(0,0,overlay.width,overlay.height);
+        document.getElementById("mode").textContent="Sin detección";
+        document.getElementById("visible").textContent="0/"+upperBodyIndices.length;
       }
     }catch(e){setStatus("Error durante el análisis: "+e.message);video.pause();stopLoop();return}
     analysisFrames++;
@@ -280,7 +227,7 @@ csvBtn.addEventListener("click",()=>{
   rows.forEach(frame=>frame.points.forEach(p=>lines.push([frame.time.toFixed(4),p.name,p.x.toFixed(6),p.y.toFixed(6),p.z.toFixed(6),Number(p.visibility).toFixed(4),Number(p.presence).toFixed(4)].join(","))));
   const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"});
   const url=URL.createObjectURL(blob);const a=document.createElement("a");
-  a.href=url;a.download="kayak_pose_0_2_landmarks.csv";a.click();URL.revokeObjectURL(url);
+  a.href=url;a.download="kayak_pose_0_3_tren_superior.csv";a.click();URL.revokeObjectURL(url);
 });
 </script>
 </body>
