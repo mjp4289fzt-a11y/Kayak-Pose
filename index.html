@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101820">
+  <title>Kayak Pose Web v0.1</title>
+  <style>
+    :root { color-scheme: dark; --bg:#101820; --panel:#192630; --muted:#a9bac5; --accent:#4ade80; --line:#2b3c47; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:#f3f7fa; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+    main { max-width:900px; margin:0 auto; padding:22px 16px 42px; }
+    header { margin-bottom:18px; }
+    h1 { font-size:25px; margin:0 0 6px; letter-spacing:-.4px; }
+    .sub { color:var(--muted); font-size:14px; line-height:1.45; }
+    .panel { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:15px; margin:14px 0; }
+    .controls { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    button, .file-label { border:0; border-radius:12px; padding:13px 12px; font-size:15px; font-weight:650; text-align:center; cursor:pointer; display:block; }
+    button.primary { background:var(--accent); color:#082012; }
+    button.secondary, .file-label { background:#2b3c47; color:#f3f7fa; }
+    button:disabled { opacity:.45; cursor:not-allowed; }
+    input[type=file] { position:absolute; width:1px; height:1px; opacity:0; overflow:hidden; }
+    #status { color:var(--muted); font-size:13px; line-height:1.45; margin-top:12px; min-height:20px; }
+    #stage { position:relative; width:100%; overflow:hidden; background:#05090c; border-radius:12px; min-height:150px; }
+    #video { display:block; width:100%; height:auto; max-height:65vh; background:#05090c; }
+    #overlay { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+    .stats { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+    .stat { background:#22343f; border-radius:10px; padding:8px 10px; font-size:12px; color:var(--muted); }
+    .stat strong { color:white; }
+    .note { color:var(--muted); font-size:12px; line-height:1.5; }
+    .section-title { font-weight:700; margin:0 0 10px; }
+    .full { grid-column:1/-1; }
+    @media (max-width:430px) { main { padding:18px 12px 32px; } h1 { font-size:22px; } .panel { padding:12px; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Kayak Pose <span style="color:#4ade80">v0.1</span></h1>
+    <div class="sub">Detección corporal 2D para análisis de técnica de piragüismo.</div>
+  </header>
+
+  <section class="panel">
+    <p class="section-title">1. Selecciona un vídeo</p>
+    <label class="file-label" for="videoFile">Elegir vídeo de Fotos</label>
+    <input id="videoFile" type="file" accept="video/*">
+    <div id="fileName" class="note" style="margin-top:9px">No hay ningún vídeo seleccionado.</div>
+  </section>
+
+  <section class="panel">
+    <p class="section-title">2. Procesamiento</p>
+    <div class="controls">
+      <button id="loadModel" class="primary">Cargar IA</button>
+      <button id="playPause" class="secondary" disabled>Reproducir</button>
+      <button id="exportCsv" class="secondary full" disabled>Exportar coordenadas CSV</button>
+    </div>
+    <div id="status" role="status" aria-live="polite">Selecciona un vídeo para comenzar.</div>
+  </section>
+
+  <section class="panel">
+    <p class="section-title">3. Vídeo y esqueleto</p>
+    <div id="stage">
+      <video id="video" playsinline controls preload="metadata"></video>
+      <canvas id="overlay"></canvas>
+    </div>
+    <div class="stats">
+      <div class="stat">Puntos visibles: <strong id="visibleCount">—</strong></div>
+      <div class="stat">Confianza media: <strong id="meanVisibility">—</strong></div>
+      <div class="stat">Muestras: <strong id="samples">0</strong></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <p class="section-title">Qué mide esta versión</p>
+    <p class="note">Detecta 17 puntos seleccionados: cabeza, hombros, codos, muñecas, caderas, rodillas y tobillos. Exporta coordenadas normalizadas, píxeles estimados, profundidad relativa y visibilidad. También guarda las coordenadas 3D estimadas por el modelo cuando están disponibles.</p>
+    <p class="note"><strong>Importante:</strong> todavía no es una reconstrucción biomecánica 3D validada. Las coordenadas de profundidad y mundo son estimaciones del modelo y no deben interpretarse como medidas físicas exactas.</p>
+  </section>
+  <p class="note">El vídeo se procesa localmente en este navegador. Se necesita Internet para cargar MediaPipe y el modelo la primera vez. Para evitar problemas de memoria en iPhone, empieza con un clip corto de 5–10 segundos.</p>
+</main>
+
+<script type="module">
+import { FilesetResolver, PoseLandmarker } from
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/vision_bundle.mjs";
+
+const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+const SELECTED = [
+  ["nose",0], ["left_eye",2], ["right_eye",5], ["left_ear",7], ["right_ear",8],
+  ["left_shoulder",11], ["right_shoulder",12], ["left_elbow",13], ["right_elbow",14],
+  ["left_wrist",15], ["right_wrist",16], ["left_hip",23], ["right_hip",24],
+  ["left_knee",25], ["right_knee",26], ["left_ankle",27], ["right_ankle",28]
+];
+const LINKS = [
+  ["left_eye","right_eye"], ["left_eye","left_ear"], ["right_eye","right_ear"],
+  ["left_shoulder","right_shoulder"], ["left_shoulder","left_elbow"],
+  ["left_elbow","left_wrist"], ["right_shoulder","right_elbow"],
+  ["right_elbow","right_wrist"], ["left_shoulder","left_hip"],
+  ["right_shoulder","right_hip"], ["left_hip","right_hip"],
+  ["left_hip","left_knee"], ["left_knee","left_ankle"],
+  ["right_hip","right_knee"], ["right_knee","right_ankle"]
+];
+const THRESHOLD = 0.35;
+
+const fileInput = document.querySelector("#videoFile");
+const video = document.querySelector("#video");
+const canvas = document.querySelector("#overlay");
+const ctx = canvas.getContext("2d");
+const statusEl = document.querySelector("#status");
+const loadBtn = document.querySelector("#loadModel");
+const playBtn = document.querySelector("#playPause");
+const exportBtn = document.querySelector("#exportCsv");
+const rows = [];
+let landmarker = null;
+let rafId = null;
+let lastVideoTime = -1;
+let lastTimestamp = 0;
+let currentObjectUrl = null;
+let processing = false;
+
+function status(message) { statusEl.textContent = message; }
+
+fileInput.addEventListener("change", () => {
+  const file = fileInput.files?.[0];
+  if (!file) return;
+  if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+  currentObjectUrl = URL.createObjectURL(file);
+  video.src = currentObjectUrl;
+  video.load();
+  document.querySelector("#fileName").textContent = `${file.name} · ${(file.size/1048576).toFixed(1)} MB`;
+  rows.length = 0;
+  updateStats(null);
+  exportBtn.disabled = true;
+  playBtn.disabled = !landmarker;
+  status("Vídeo cargado. Pulsa «Cargar IA» para iniciar el detector.");
+});
+
+function updateStats(landmarks) {
+  if (!landmarks) {
+    document.querySelector("#visibleCount").textContent = "—";
+    document.querySelector("#meanVisibility").textContent = "—";
+    document.querySelector("#samples").textContent = String(rows.length);
+    return;
+  }
+  const visible = SELECTED.map(([,i]) => landmarks[i]).filter(p => (p.visibility ?? 0) >= THRESHOLD);
+  document.querySelector("#visibleCount").textContent = `${visible.length}/17`;
+  const avg = visible.length ? visible.reduce((s,p)=>s+(p.visibility ?? 0),0)/visible.length : 0;
+  document.querySelector("#meanVisibility").textContent = `${Math.round(avg*100)}%`;
+  document.querySelector("#samples").textContent = String(rows.length);
+}
+
+async function initialize() {
+  if (landmarker) return;
+  loadBtn.disabled = true;
+  status("Descargando motor de IA y modelo… La primera carga puede tardar.");
+  try {
+    const vision = await FilesetResolver.forVisionTasks(
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm"
+    );
+    const options = {
+      baseOptions: { modelAssetPath: MODEL_URL, delegate: "GPU" },
+      runningMode: "VIDEO",
+      numPoses: 1,
+      minPoseDetectionConfidence: 0.5,
+      minPosePresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5
+    };
+    try {
+      landmarker = await PoseLandmarker.createFromOptions(vision, options);
+    } catch (gpuError) {
+      status("Aceleración gráfica no disponible; probando modo CPU…");
+      options.baseOptions.delegate = "CPU";
+      landmarker = await PoseLandmarker.createFromOptions(vision, options);
+    }
+    status("IA lista. Pulsa reproducir para detectar el esqueleto.");
+    playBtn.disabled = !video.src;
+    loadBtn.textContent = "IA cargada";
+  } catch (err) {
+    console.error(err);
+    status("No se pudo cargar la IA. Comprueba Internet y vuelve a intentarlo. " + (err?.message || ""));
+    loadBtn.disabled = false;
+  }
+}
+loadBtn.addEventListener("click", initialize);
+
+function resizeCanvas() {
+  if (!video.videoWidth || !video.videoHeight) return;
+  // Limit overlay resolution to reduce memory use on mobile.
+  const scale = Math.min(1, 1280 / video.videoWidth);
+  canvas.width = Math.round(video.videoWidth * scale);
+  canvas.height = Math.round(video.videoHeight * scale);
+  drawLatest();
+}
+
+function drawLatest(landmarks = null) {
+  if (!canvas.width || !canvas.height) return;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  if (!landmarks) return;
+  const pts = {};
+  for (const [name,index] of SELECTED) {
+    const p = landmarks[index];
+    pts[name] = { x:p.x*canvas.width, y:p.y*canvas.height, v:p.visibility ?? 0 };
+  }
+  ctx.lineWidth = Math.max(2, canvas.width/500);
+  ctx.strokeStyle = "#4ade80";
+  ctx.lineCap = "round";
+  for (const [a,b] of LINKS) {
+    if (pts[a].v >= THRESHOLD && pts[b].v >= THRESHOLD) {
+      ctx.beginPath(); ctx.moveTo(pts[a].x,pts[a].y); ctx.lineTo(pts[b].x,pts[b].y); ctx.stroke();
+    }
+  }
+  for (const p of Object.values(pts)) {
+    if (p.v < THRESHOLD) continue;
+    ctx.beginPath();
+    ctx.fillStyle = "#ffcc45";
+    ctx.arc(p.x,p.y,Math.max(3,canvas.width/230),0,Math.PI*2);
+    ctx.fill();
+  }
+}
+
+function saveRow(landmarks, worldLandmarks, timeSec) {
+  const row = {time_seconds:timeSec};
+  for (const [name,index] of SELECTED) {
+    const p = landmarks[index];
+    const w = worldLandmarks?.[index];
+    row[`${name}_x_norm`] = p.x;
+    row[`${name}_y_norm`] = p.y;
+    row[`${name}_z_relative`] = p.z;
+    row[`${name}_visibility`] = p.visibility ?? "";
+    row[`${name}_x_px_est`] = p.x * video.videoWidth;
+    row[`${name}_y_px_est`] = p.y * video.videoHeight;
+    row[`${name}_world_x_m_est`] = w?.x ?? "";
+    row[`${name}_world_y_m_est`] = w?.y ?? "";
+    row[`${name}_world_z_m_est`] = w?.z ?? "";
+  }
+  rows.push(row);
+  exportBtn.disabled = false;
+  updateStats(landmarks);
+}
+
+function renderLoop() {
+  if (!processing) return;
+  if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    const timestamp = Math.max(performance.now(), lastTimestamp + 1);
+    lastTimestamp = timestamp;
+    try {
+      const result = landmarker.detectForVideo(video, timestamp);
+      const landmarks = result.landmarks?.[0] || null;
+      const world = result.worldLandmarks?.[0] || null;
+      drawLatest(landmarks);
+      if (landmarks) saveRow(landmarks, world, video.currentTime);
+      else updateStats(null);
+    } catch (err) {
+      console.error(err);
+      status("Error procesando un fotograma: " + (err?.message || ""));
+      stopProcessing();
+      return;
+    }
+  }
+  rafId = requestAnimationFrame(renderLoop);
+}
+
+function stopProcessing() {
+  processing = false;
+  if (rafId) cancelAnimationFrame(rafId);
+  rafId = null;
+  playBtn.textContent = "Reproducir";
+}
+
+playBtn.addEventListener("click", async () => {
+  if (!landmarker) { status("Primero carga la IA."); return; }
+  if (!video.src) { status("Primero selecciona un vídeo."); return; }
+  if (video.paused) {
+    try {
+      await video.play();
+      processing = true;
+      playBtn.textContent = "Pausar";
+      status("Analizando vídeo… Las muestras se guardan mientras se reproduce.");
+      rafId = requestAnimationFrame(renderLoop);
+    } catch (err) {
+      status("Safari no pudo reproducir el vídeo: " + (err?.message || ""));
+    }
+  } else {
+    video.pause();
+    stopProcessing();
+    status("Pausado. Puedes continuar o exportar las muestras recogidas.");
+  }
+});
+video.addEventListener("loadedmetadata", resizeCanvas);
+video.addEventListener("pause", () => { if (processing) stopProcessing(); });
+video.addEventListener("seeked", () => { lastVideoTime = -1; });
+window.addEventListener("resize", resizeCanvas);
+
+exportBtn.addEventListener("click", () => {
+  if (!rows.length) return;
+  const columns = Object.keys(rows[0]);
+  const escape = value => {
+    const s = String(value ?? "");
+    return /[",\n]/.test(s) ? `"${s.replaceAll('"','""')}"` : s;
+  };
+  const csv = [columns.join(","), ...rows.map(r=>columns.map(c=>escape(r[c])).join(","))].join("\n");
+  const blob = new Blob(["\uFEFF"+csv], {type:"text/csv;charset=utf-8"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "kayak_pose_landmarks.csv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 2000);
+  status(`CSV exportado con ${rows.length} muestras. Nota: se guardan los fotogramas procesados, no necesariamente todos los fotogramas originales.`);
+});
+</script>
+</body>
+</html>
