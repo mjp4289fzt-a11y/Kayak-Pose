@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Kayak Pose 0.3</title>
+<title>Kayak Pose 0.4</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--muted:#9fb0c6;--line:#26364d;--accent:#65d6b3}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf4ff;font:15px system-ui,-apple-system,Segoe UI,sans-serif}
@@ -31,8 +31,8 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 </head>
 <body>
 <main>
-  <h1>Kayak Pose <span style="color:var(--accent)">0.3</span></h1>
-  <p class="sub">Seguimiento del tren superior con puntos discretos y contorno más visible.</p>
+  <h1>Kayak Pose <span style="color:var(--accent)">0.4</span></h1>
+  <p class="sub">Seguimiento del tren superior con reproducción sincronizada al análisis.</p>
 
   <section class="panel">
     <div class="row">
@@ -41,7 +41,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
       <button id="playBtn" disabled>Analizar / Pausar</button>
       <button id="csvBtn" class="secondary" disabled>Exportar CSV</button>
     </div>
-    <p id="status">Carga un vídeo corto para empezar. La primera carga necesita conexión a Internet para descargar el modelo.</p>
+    <p id="status">Carga un vídeo corto para empezar. En esta versión el vídeo se detiene durante cada detección para mantener los puntos sincronizados. La primera carga necesita conexión a Internet para descargar el modelo.</p>
   </section>
 
   <section class="panel">
@@ -52,7 +52,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
     <div class="stats">
       <div class="stat"><b id="fps">—</b><span>FPS análisis aprox.</span></div>
       <div class="stat"><b id="visible">—</b><span>Puntos fiables</span></div>
-      <div class="stat"><b id="mode">Completa</b><span>Región analizada</span></div>
+      <div class="stat"><b id="mode">Sincronizado</b><span>Modo de reproducción</span></div>
     </div>
   </section>
 
@@ -70,13 +70,15 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   <section class="panel">
     <b>Qué cambia en esta versión</b>
     <ul class="hint">
+      <li>El vídeo se pausa brevemente mientras se analiza cada fotograma y continúa después.</li>
+      <li>La reproducción se ralentiza de forma natural según la velocidad de análisis, para evitar que el esqueleto se quede atrás.</li>
       <li>Detección en el fotograma completo, sin recorte automático.</li>
       <li>Sin suavizado temporal para conservar la velocidad y amplitud del movimiento.</li>
       <li>Visualización centrada en cabeza, hombros, codos, muñecas y caderas; se excluyen las piernas.</li>
       <li>Puntos más pequeños y líneas más gruesas para distinguir mejor el contorno corporal.</li>
       <li>CSV limitado a los puntos del tren superior y la cadera.</li>
     </ul>
-    <p class="hint"><b>Importante:</b> es un prototipo experimental 2D. Al no aplicar suavizado, los puntos pueden fluctuar si la detección falla; se muestran solo articulaciones con confianza suficiente. Las coordenadas no son mediciones biomecánicas validadas ni reconstrucción 3D física.</p>
+    <p class="hint"><b>Importante:</b> es un prototipo experimental 2D. Para mantener la correspondencia entre vídeo y puntos, la imagen puede avanzar a tirones o más despacio mientras se analiza. Al no aplicar suavizado, los puntos pueden fluctuar si la detección falla. Las coordenadas no son mediciones biomecánicas validadas ni reconstrucción 3D física.</p>
   </section>
 </main>
 
@@ -95,6 +97,7 @@ const statusEl = document.getElementById("status");
 const confidenceInput = document.getElementById("confidence");
 
 let landmarker = null, raf = 0, lastVideoTime = -1, lastTimestamp = -1;
+let internalFramePause = false;
 let rows = [], lastFrameAt = 0;
 let analysisFrames = 0, analysisStart = 0;
 const names = ["nose","left_eye_inner","left_eye","left_eye_outer","right_eye_inner","right_eye","right_eye_outer","left_ear","right_ear","mouth_left","mouth_right","left_shoulder","right_shoulder","left_elbow","right_elbow","left_wrist","right_wrist","left_pinky","right_pinky","left_index","right_index","left_thumb","right_thumb","left_hip","right_hip","left_knee","right_knee","left_ankle","right_ankle","left_heel","right_heel","left_foot_index","right_foot_index"];
@@ -140,7 +143,7 @@ async function loadModel(){
 }
 fileInput.addEventListener("change",async()=>{
   const f=fileInput.files?.[0]; if(!f)return;
-  stopLoop(); rows=[];lastVideoTime=-1;lastTimestamp=-1;
+  stopLoop(); rows=[];lastVideoTime=-1;lastTimestamp=-1;video.playbackRate=1;
   video.src=URL.createObjectURL(f);video.load();
   csvBtn.disabled=true;playBtn.disabled=true;
   try{await loadModel();playBtn.disabled=false;setStatus("Vídeo listo. Para mejores resultados, prueba primero un clip de 5–10 segundos.");}
@@ -148,7 +151,7 @@ fileInput.addEventListener("change",async()=>{
 });
 playBtn.addEventListener("click",async()=>{
   if(!landmarker){await loadModel()}
-  if(video.paused){await video.play();playBtn.textContent="Pausar";analysisStart=performance.now();analysisFrames=0;raf=requestAnimationFrame(loop)}
+  if(video.paused){video.playbackRate=1;await video.play();playBtn.textContent="Pausar";analysisStart=performance.now();analysisFrames=0;raf=requestAnimationFrame(loop)}
   else{video.pause();stopLoop();playBtn.textContent="Continuar"}
 });
 video.addEventListener("ended",()=>{stopLoop();playBtn.textContent="Reproducir";csvBtn.disabled=rows.length===0;setStatus(`Análisis terminado. ${rows.length} muestras guardadas. Puedes exportar el CSV.`)});
@@ -187,8 +190,12 @@ function drawPose(lms){
 function loop(now){
   if(video.paused||video.ended){stopLoop();return}
   if(video.currentTime!==lastVideoTime){
-    const ts=Math.max(Math.round(video.currentTime*1000),lastTimestamp+1);
-    lastVideoTime=video.currentTime;lastTimestamp=ts;
+    // Congela exactamente el fotograma que se va a analizar. Así el vídeo no
+    // avanza mientras MediaPipe calcula y los puntos no quedan retrasados.
+    const frameTime=video.currentTime;
+    video.pause();
+    const ts=Math.max(Math.round(frameTime*1000),lastTimestamp+1);
+    lastVideoTime=frameTime;lastTimestamp=ts;
     // Se analiza el fotograma completo. Solo se reduce la resolución de entrada
     // para que el navegador móvil pueda procesarlo con mayor fluidez.
     const maxSide=960,scale=Math.min(1,maxSide/Math.max(video.videoWidth,video.videoHeight));
@@ -204,7 +211,7 @@ function loop(now){
         const reliable=upperBodyIndices.filter(i=>Math.min(full[i]?.v??0,full[i]?.p??0)>=minConf).length;
         drawPose(full);
         document.getElementById("mode").textContent="Completa";
-        rows.push({time:video.currentTime,points:upperBodyIndices.map(i=>({name:names[i],x:full[i].x,y:full[i].y,z:full[i].z,visibility:full[i].v,presence:full[i].p}))});
+        rows.push({time:frameTime,points:upperBodyIndices.map(i=>({name:names[i],x:full[i].x,y:full[i].y,z:full[i].z,visibility:full[i].v,presence:full[i].p}))});
         document.getElementById("visible").textContent=reliable+"/"+upperBodyIndices.length;
       }else{
         ctx.clearRect(0,0,overlay.width,overlay.height);
@@ -213,6 +220,7 @@ function loop(now){
       }
     }catch(e){setStatus("Error durante el análisis: "+e.message);video.pause();stopLoop();return}
     analysisFrames++;
+    if(!video.ended){video.play().catch(()=>{});}
     if(now-lastFrameAt>1000){
       document.getElementById("fps").textContent=(analysisFrames/Math.max(1,(now-analysisStart)/1000)).toFixed(1);
       lastFrameAt=now;
@@ -227,7 +235,7 @@ csvBtn.addEventListener("click",()=>{
   rows.forEach(frame=>frame.points.forEach(p=>lines.push([frame.time.toFixed(4),p.name,p.x.toFixed(6),p.y.toFixed(6),p.z.toFixed(6),Number(p.visibility).toFixed(4),Number(p.presence).toFixed(4)].join(","))));
   const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"});
   const url=URL.createObjectURL(blob);const a=document.createElement("a");
-  a.href=url;a.download="kayak_pose_0_3_tren_superior.csv";a.click();URL.revokeObjectURL(url);
+  a.href=url;a.download="kayak_pose_0_4_tren_superior.csv";a.click();URL.revokeObjectURL(url);
 });
 </script>
 </body>
