@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Kayak Pose 0.26</title>
+<title>Kayak Pose 0.27</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--muted:#9fb0c6;--line:#26364d;--accent:#65d6b3}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf4ff;font:15px system-ui,-apple-system,Segoe UI,sans-serif}
@@ -34,7 +34,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 </head>
 <body>
 <main>
-  <h1>Kayak Pose <span style="color:var(--accent)">0.26</span></h1>
+  <h1>Kayak Pose <span style="color:var(--accent)">0.27</span></h1>
   <p class="sub">Seguimiento del tren superior y primera visualización 3D experimental.</p>
 
   <section class="panel">
@@ -315,22 +315,32 @@ function markRealStroke(){
 }
 markRealStrokeBtn.addEventListener("click",markRealStroke);
 clearRealStrokesBtn.addEventListener("click",()=>{realStrokeMarks=[];refreshRealStrokeControls();refreshCycleValidation();drawCyclePlot(video.currentTime)});
+function getEstimatedStrokeEvents(){
+  const phases=cycleResult?.phases||[];
+  if(phases.length<2)return [];
+  // Cada valle es la entrada de la misma hoja; entre valles se estima la otra hoja.
+  const events=[{time:phases[0],side:0,kind:"detected"}];
+  for(let i=0;i<phases.length-1;i++){
+    events.push({time:(phases[i]+phases[i+1])/2,side:1,kind:"alternating"});
+    events.push({time:phases[i+1],side:0,kind:"detected"});
+  }
+  // Añade la siguiente palada alterna si el vídeo continúa después del último valle.
+  // Se extrapola solo medio ciclo usando la última duración observada.
+  const last=phases.length-1;
+  const lastGap=phases[last]-phases[last-1];
+  const finalAlternate=phases[last]+lastGap/2;
+  const duration=video.duration||cycleResult.duration||0;
+  if(lastGap>0&&finalAlternate<=duration+.001)
+    events.push({time:finalAlternate,side:1,kind:"terminal-estimate"});
+  return events;
+}
 function updateStrokeCounter(currentTime=video.currentTime||0){
   if(!cycleResult||cycleResult.phases.length<2){
     strokeCounter.textContent="Paladas estimadas: —";
     strokeCounterRate.textContent="Se actualizará al detectar los ciclos.";
     return;
   }
-  // The detected valley marks the same-side catch on successive cycles.
-  // Estimate the opposite-side catch halfway between consecutive same-side marks.
-  // This assumes alternating strokes; it is a cadence estimate, not direct paddle recognition.
-  const events=[];
-  const phases=cycleResult.phases;
-  events.push({time:phases[0],side:0});
-  for(let i=0;i<phases.length-1;i++){
-    events.push({time:(phases[i]+phases[i+1])/2,side:1});
-    events.push({time:phases[i+1],side:0});
-  }
+  const events=getEstimatedStrokeEvents();
   const elapsedCount=events.filter(e=>e.time<=currentTime+.001).length;
   const total=events.length;
   const perMinute=cycleResult.meanCycle>0?120/cycleResult.meanCycle:0;
@@ -346,6 +356,9 @@ function drawCyclePlot(currentTime=video.currentTime||0){
     const a=cycleResult.signal,lo=Math.min(...a),hi=Math.max(...a),range=Math.max(.001,hi-lo);
     g.strokeStyle="#65d6b3";g.lineWidth=1.6*dpr;g.beginPath();a.forEach((v,i)=>{const x=pad+i/(Math.max(1,a.length-1))*(w-2*pad),y=100*dpr-pad*.15-(v-lo)/range*(75*dpr);if(i===0)g.moveTo(x,y);else g.lineTo(x,y)});g.stroke();
     g.strokeStyle="#ffbd59";g.lineWidth=1.5*dpr;cycleResult.phases.forEach(t=>{const x=xFor(t);g.beginPath();g.moveTo(x,8*dpr);g.lineTo(x,132*dpr);g.stroke()});
+    // Las líneas discontinuas moradas son paladas alternas estimadas, no detectadas directamente.
+    g.save();g.strokeStyle="#c69cff";g.lineWidth=1.4*dpr;g.setLineDash([4*dpr,4*dpr]);
+    getEstimatedStrokeEvents().filter(e=>e.kind!=="detected").forEach(e=>{const x=xFor(e.time);g.beginPath();g.moveTo(x,8*dpr);g.lineTo(x,132*dpr);g.stroke()});g.restore();
   }else{
     g.fillStyle="#9fb0c6";g.font=`${12*dpr}px system-ui`;g.fillText("Detecta repeticiones para ver la señal y sus candidatos",12*dpr,25*dpr);
   }
@@ -474,13 +487,13 @@ function exportAlignedCycles(){
     }
   }
   const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
-  a.href=url;a.download="kayak_pose_0_26_ciclos_alineados.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  a.href=url;a.download="kayak_pose_0_27_ciclos_alineados.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 exportCyclesBtn.addEventListener("click",exportAlignedCycles);
 
 window.addEventListener("resize",drawCyclePlot);
 
-csvBtn.addEventListener("click",()=>{if(!samples.length)return;const header=["time_seconds","landmark","x_normalized","y_normalized","z_model","visibility","presence","world_x_m","world_y_m","world_z_m","pelvis_local_x","pelvis_local_y","pelvis_local_z","kayak_axis_angle_deg","kayak_stern_x","kayak_stern_y","kayak_cockpit_x","kayak_cockpit_y","kayak_bow_x","kayak_bow_y"],lines=[header.join(",")];samples.forEach(frame=>{const ax=getAxisAt(frame.time),angle=ax?Math.atan2(ax.bow.y-ax.stern.y,ax.bow.x-ax.stern.x)*180/Math.PI:"";frame.points?.forEach((p,i)=>{if(p){const w=frame.world?.[i],local=worldToPelvisLocal(frame.world)?.[i];lines.push([frame.time.toFixed(4),names[i],p[0].toFixed(6),p[1].toFixed(6),p[2].toFixed(6),p[3].toFixed(4),p[4].toFixed(4),w?.[0]??"",w?.[1]??"",w?.[2]??"",local?.[0]??"",local?.[1]??"",local?.[2]??"",angle,ax?.stern.x??"",ax?.stern.y??"",ax?.cockpit.x??"",ax?.cockpit.y??"",ax?.bow.x??"",ax?.bow.y??""].join(","))}})});const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="kayak_pose_0_26_coordenadas_estabilizadas.csv";a.click();URL.revokeObjectURL(url)});
+csvBtn.addEventListener("click",()=>{if(!samples.length)return;const header=["time_seconds","landmark","x_normalized","y_normalized","z_model","visibility","presence","world_x_m","world_y_m","world_z_m","pelvis_local_x","pelvis_local_y","pelvis_local_z","kayak_axis_angle_deg","kayak_stern_x","kayak_stern_y","kayak_cockpit_x","kayak_cockpit_y","kayak_bow_x","kayak_bow_y"],lines=[header.join(",")];samples.forEach(frame=>{const ax=getAxisAt(frame.time),angle=ax?Math.atan2(ax.bow.y-ax.stern.y,ax.bow.x-ax.stern.x)*180/Math.PI:"";frame.points?.forEach((p,i)=>{if(p){const w=frame.world?.[i],local=worldToPelvisLocal(frame.world)?.[i];lines.push([frame.time.toFixed(4),names[i],p[0].toFixed(6),p[1].toFixed(6),p[2].toFixed(6),p[3].toFixed(4),p[4].toFixed(4),w?.[0]??"",w?.[1]??"",w?.[2]??"",local?.[0]??"",local?.[1]??"",local?.[2]??"",angle,ax?.stern.x??"",ax?.stern.y??"",ax?.cockpit.x??"",ax?.cockpit.y??"",ax?.bow.x??"",ax?.bow.y??""].join(","))}})});const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="kayak_pose_0_27_coordenadas_estabilizadas.csv";a.click();URL.revokeObjectURL(url)});
 
 </script>
 </body>
