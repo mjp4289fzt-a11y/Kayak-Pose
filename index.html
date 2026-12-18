@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Kayak Pose 0.19</title>
+<title>Kayak Pose 0.20</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--muted:#9fb0c6;--line:#26364d;--accent:#65d6b3}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf4ff;font:15px system-ui,-apple-system,Segoe UI,sans-serif}
@@ -34,7 +34,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 </head>
 <body>
 <main>
-  <h1>Kayak Pose <span style="color:var(--accent)">0.19</span></h1>
+  <h1>Kayak Pose <span style="color:var(--accent)">0.20</span></h1>
   <p class="sub">Seguimiento del tren superior y primera visualización 3D experimental.</p>
 
   <section class="panel">
@@ -342,7 +342,7 @@ function exportAlignedCycles(){
     }
   }
   const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
-  a.href=url;a.download="kayak_pose_0_19_ciclos_alineados.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  a.href=url;a.download="kayak_pose_0_20_ciclos_alineados.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 exportCyclesBtn.addEventListener("click",exportAlignedCycles);
 
@@ -353,11 +353,22 @@ async function loadOpenCV(){
   if(window.cv&&window.cv.Mat)return window.cv;
   if(!window.__kayakOpenCVPromise){
     window.__kayakOpenCVPromise=new Promise((resolve,reject)=>{
-      const script=document.createElement("script");script.async=true;script.src="https://docs.opencv.org/4.10.0/opencv.js";
-      script.onerror=()=>reject(new Error("No se pudo descargar OpenCV.js. Comprueba la conexión e inténtalo otra vez."));
-      script.onload=()=>{let tries=0;const wait=()=>{if(window.cv&&window.cv.Mat){resolve(window.cv);return}if(tries++>240){reject(new Error("OpenCV.js tardó demasiado en inicializarse en este dispositivo."));return}setTimeout(wait,50)};wait()};
-      document.head.appendChild(script);
-    });
+      let settled=false,checks=0,script=document.querySelector('script[data-kayak-opencv="1"]');
+      const finish=(err)=>{if(settled)return;settled=true;clearInterval(poll);clearTimeout(timeout);if(err)reject(err);else resolve(window.cv)};
+      const ready=()=>{if(window.cv&&window.cv.Mat){finish(null);return true}return false};
+      const update=()=>{const el=document.getElementById("cameraMotionStatus");if(el)el.textContent="Cargando OpenCV.js… "+Math.min(99,Math.round(checks/600*100))+"% (puede tardar hasta un minuto la primera vez)."};
+      // OpenCV.js puede tardar bastante en descargar y compilar su módulo WebAssembly.
+      // Registrar el callback antes de insertar el script evita perder la señal de inicialización.
+      const previousModule=window.Module||{};
+      const previousReady=previousModule.onRuntimeInitialized;
+      previousModule.onRuntimeInitialized=function(){try{if(typeof previousReady==="function")previousReady()}finally{ready()}};
+      window.Module=previousModule;
+      const poll=setInterval(()=>{checks++;update();if(ready())return;if(checks>=600)finish(new Error("OpenCV.js no terminó de inicializarse tras 60 segundos. Comprueba la conexión o vuelve a intentarlo."))},100);
+      const timeout=setTimeout(()=>finish(new Error("La carga de OpenCV.js superó el tiempo máximo. Comprueba la conexión e inténtalo de nuevo.")),65000);
+      if(!script){script=document.createElement("script");script.async=true;script.dataset.kayakOpencv="1";script.src="https://docs.opencv.org/4.10.0/opencv.js";script.onerror=()=>finish(new Error("No se pudo descargar OpenCV.js desde el servidor. Comprueba la conexión e inténtalo otra vez."));document.head.appendChild(script)}
+      // Si el navegador ya había descargado el script, comprobarlo inmediatamente.
+      ready();
+    }).catch(err=>{window.__kayakOpenCVPromise=null;throw err});
   }
   return window.__kayakOpenCVPromise;
 }
@@ -419,7 +430,7 @@ async function estimateCameraMotion(){
     cameraMotionSummary.textContent=`${valid.length}/${cameraMotionSamples.length} intervalos con homografía válida · mediana de puntos coherentes: ${medRatio===null?"—":(medRatio*100).toFixed(0)+"%"}.`;
     cameraMotionStatus.textContent=valid.length>=cameraMotionSamples.length*.5?"Hay referencias visuales suficientes en buena parte del vídeo para seguir investigando el movimiento de cámara. Los desplazamientos exportados son del fondo en píxeles, no coordenadas 3D del dron.":"El fondo no ofrece suficientes puntos estables en muchos intervalos. Agua, reflejos, desenfoque o falta de orilla visible pueden explicar el resultado. Prueba con un vídeo que incluya más elementos estáticos del entorno.";
     cameraCsvBtn.disabled=cameraMotionSamples.length===0;
-  }catch(e){cameraMotionStatus.textContent="No se pudo completar la estimación: "+e.message;cameraMotionSummary.textContent="Análisis de cámara no disponible.";if(prevGray)prevGray.delete()}
+  }catch(e){cameraMotionStatus.textContent="No se pudo completar la estimación: "+e.message;cameraMotionSummary.textContent="Análisis de cámara no disponible.";if(prevGray)prevGray.delete();window.__kayakOpenCVPromise=null}
   finally{try{await waitForSeek(originalTime)}catch{}video.controls=true;estimatingCameraMotion=false;cameraMotionBtn.disabled=!samples.length}
 }
 cameraMotionBtn.addEventListener("click",estimateCameraMotion);
@@ -427,10 +438,10 @@ cameraCsvBtn.addEventListener("click",()=>{
   if(!cameraMotionSamples.length)return;
   const header=["time_seconds","tracked_points","ransac_inliers","inlier_ratio","background_median_dx_px","background_median_dy_px","homography_h00","homography_h01","homography_tx_px","homography_h10","homography_h11","homography_ty_px","homography_h20","homography_h21","homography_h22","image_rotation_deg","image_scale"];
   const lines=[header.join(",")];for(const x of cameraMotionSamples)lines.push(header.map((k)=>{const key=({time_seconds:"time",tracked_points:"tracked",ransac_inliers:"inliers",inlier_ratio:"ratio",background_median_dx_px:"dx",background_median_dy_px:"dy",homography_h00:"h00",homography_h01:"h01",homography_tx_px:"tx",homography_h10:"h10",homography_h11:"h11",homography_ty_px:"ty",homography_h20:"h20",homography_h21:"h21",homography_h22:"h22",image_rotation_deg:"rotation",image_scale:"scale"})[k];const v=x[key];return v===null||v===undefined?"":typeof v==="number"?v.toFixed(6):v}).join(","));
-  const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="kayak_pose_0_19_movimiento_fondo.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="kayak_pose_0_20_movimiento_fondo.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
 
-csvBtn.addEventListener("click",()=>{if(!samples.length)return;const header=["time_seconds","landmark","x_normalized","y_normalized","z_model","visibility","presence","world_x_m","world_y_m","world_z_m","kayak_axis_angle_deg","kayak_stern_x","kayak_stern_y","kayak_cockpit_x","kayak_cockpit_y","kayak_bow_x","kayak_bow_y"],lines=[header.join(",")];samples.forEach(frame=>{const ax=getAxisAt(frame.time),angle=ax?Math.atan2(ax.bow.y-ax.stern.y,ax.bow.x-ax.stern.x)*180/Math.PI:"";frame.points?.forEach((p,i)=>{if(p){const w=frame.world?.[i];lines.push([frame.time.toFixed(4),names[i],p[0].toFixed(6),p[1].toFixed(6),p[2].toFixed(6),p[3].toFixed(4),p[4].toFixed(4),w?.[0]??"",w?.[1]??"",w?.[2]??"",angle,ax?.stern.x??"",ax?.stern.y??"",ax?.cockpit.x??"",ax?.cockpit.y??"",ax?.bow.x??"",ax?.bow.y??""].join(","))}})});const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="kayak_pose_0_19_kayak_reference.csv";a.click();URL.revokeObjectURL(url)});
+csvBtn.addEventListener("click",()=>{if(!samples.length)return;const header=["time_seconds","landmark","x_normalized","y_normalized","z_model","visibility","presence","world_x_m","world_y_m","world_z_m","kayak_axis_angle_deg","kayak_stern_x","kayak_stern_y","kayak_cockpit_x","kayak_cockpit_y","kayak_bow_x","kayak_bow_y"],lines=[header.join(",")];samples.forEach(frame=>{const ax=getAxisAt(frame.time),angle=ax?Math.atan2(ax.bow.y-ax.stern.y,ax.bow.x-ax.stern.x)*180/Math.PI:"";frame.points?.forEach((p,i)=>{if(p){const w=frame.world?.[i];lines.push([frame.time.toFixed(4),names[i],p[0].toFixed(6),p[1].toFixed(6),p[2].toFixed(6),p[3].toFixed(4),p[4].toFixed(4),w?.[0]??"",w?.[1]??"",w?.[2]??"",angle,ax?.stern.x??"",ax?.stern.y??"",ax?.cockpit.x??"",ax?.cockpit.y??"",ax?.bow.x??"",ax?.bow.y??""].join(","))}})});const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="kayak_pose_0_20_kayak_reference.csv";a.click();URL.revokeObjectURL(url)});
 
 </script>
 </body>
