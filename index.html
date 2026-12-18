@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Kayak Pose 0.30</title>
+<title>Kayak Pose 0.32</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--muted:#9fb0c6;--line:#26364d;--accent:#65d6b3}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf4ff;font:15px system-ui,-apple-system,Segoe UI,sans-serif}
@@ -34,7 +34,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 </head>
 <body>
 <main>
-  <h1>Kayak Pose <span style="color:var(--accent)">0.30</span></h1>
+  <h1>Kayak Pose <span style="color:var(--accent)">0.32</span></h1>
   <p class="sub">Seguimiento del tren superior y primera visualización 3D experimental.</p>
 
   <section class="panel">
@@ -146,6 +146,18 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   </section>
 
   <section class="panel">
+    <b>Reconstrucción multivista 3D · método inspirado en DroCap</b>
+    <p class="hint">Combina fotogramas de la misma fase de palada. Estima una cámara ortográfica por observación, triangula articulaciones usando las distintas perspectivas y repite la estimación de cámara y pose de forma alternada. Aplica una restricción de proporciones corporales. Es experimental: no conoce la distancia focal ni la trayectoria métrica del dron.</p>
+    <div class="row">
+      <button id="runDrocapBtn" class="secondary" type="button" disabled>Reconstruir con todas las vistas</button>
+      <button id="exportDrocapBtn" class="secondary" type="button" disabled>Exportar reconstrucción 3D</button>
+    </div>
+    <p id="drocapStatus" class="hint">Primero analiza el vídeo y detecta al menos dos ciclos completos. Cuantas más perspectivas distintas haya, mejor condicionada estará la reconstrucción.</p>
+    <canvas id="cameraPlot" style="display:block;width:100%;height:105px;margin-top:8px;background:#0b1422;border-radius:10px"></canvas>
+    <p class="hint">La gráfica muestra la orientación estimada de la cámara a lo largo del vídeo. La reconstrucción utiliza unidades relativas, no centímetros.</p>
+  </section>
+
+  <section class="panel">
     <b>Detección</b>
     <div class="controls" style="margin-top:12px">
       <div class="control">
@@ -157,7 +169,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   </section>
 
   <section class="panel">
-    <b>Qué cambia en esta versión (0.30)</b>
+    <b>Qué cambia en esta versión (0.32)</b>
     <ul class="hint">
       <li>El vídeo se analiza primero, a un ritmo independiente de la reproducción.</li>
       <li>Después se reproduce a velocidad normal y el esqueleto se sincroniza usando las marcas de tiempo guardadas.</li>
@@ -166,6 +178,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
       <li>Sin suavizado temporal para conservar la velocidad y amplitud del movimiento.</li>
       <li>Visualización centrada en cabeza, hombros, codos, muñecas y caderas; se excluyen las piernas.</li>
       <li>Líneas de conexión más finas que los puntos articulares.</li>
+      <li>Reconstrucción multivista experimental: estimación alternada de cámara y pose, triangulación por fases y restricción suave de segmentos.</li>
       <li>Visualización 3D experimental del esqueleto usando los puntos espaciales estimados por MediaPipe.</li>
       <li>Vista 3D interactiva que se sincroniza con la reproducción del vídeo.</li>
       <li>Marcado manual de popa, centro de bañera y proa en distintos instantes, con interpolación temporal.</li>
@@ -177,7 +190,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
       <li>Exportación de ciclos alineados por fase, con tiempo, número de ciclo, duración del ciclo, coordenadas articulares y ángulo 2D proyectado del eje del kayak cuando hay marcas manuales.</li>
       <li>CSV con coordenadas 2D, estimaciones espaciales 3D y orientación del eje del kayak en la imagen.</li>
     </ul>
-    <p class="hint"><b>Importante:</b> la orientación 3D de esta versión se corrige manualmente mediante ajustes guardados en instantes clave. La interpolación solo mantiene visualmente la continuidad entre esos ajustes: no reconstruye automáticamente el rumbo 3D ni separa el movimiento del dron y el giro real del kayak. Las coordenadas de MediaPipe siguen siendo estimaciones monoculares, no medidas biomecánicas calibradas. El análisis se guarda temporalmente en la memoria de esta página. Si la cierras o recargas, tendrás que analizar el vídeo otra vez. El análisis a 60 muestras/s intenta conservar cada instante de un vídeo de 60 FPS. La vista 3D usa estimaciones monoculares del modelo; esta estabilización reduce parte del giro aparente, pero no compensa por completo la órbita del dron, no está calibrada y no debe utilizarse como medición biomecánica real. La detección de repeticiones es una primera herramienta para alinear fases similares. La estimación experimental del movimiento del fondo se ha retirado temporalmente mientras se corrige la carga de OpenCV en Safari/iPhone. La exportación por fase prepara los datos para comparar ciclos y vistas; todavía no combina perspectivas ni reconstruye una geometría 3D multi-vista.</p>
+    <p class="hint"><b>Importante:</b> la orientación 3D de esta versión se corrige manualmente mediante ajustes guardados en instantes clave. La interpolación solo mantiene visualmente la continuidad entre esos ajustes: no reconstruye automáticamente el rumbo 3D ni separa el movimiento del dron y el giro real del kayak. Las coordenadas de MediaPipe siguen siendo estimaciones monoculares, no medidas biomecánicas calibradas. El análisis se guarda temporalmente en la memoria de esta página. Si la cierras o recargas, tendrás que analizar el vídeo otra vez. El análisis a 60 muestras/s intenta conservar cada instante de un vídeo de 60 FPS. La vista 3D usa estimaciones monoculares del modelo; esta estabilización reduce parte del giro aparente, pero no compensa por completo la órbita del dron, no está calibrada y no debe utilizarse como medición biomecánica real. La reconstrucción multivista 0.32 estima cámaras ortográficas por observación y alterna tres veces la estimación de cámara y pose para triangular articulaciones en fases equivalentes. Usa una restricción suave de longitudes de segmentos. Es una aproximación experimental inspirada en DroCap, no una reproducción exacta del algoritmo: no estima traslación métrica, focal ni escala absoluta; no es una medición biomecánica validada.</p>
   </section>
 </main>
 
@@ -191,12 +204,13 @@ const processCanvas=document.createElement("canvas"), pctx=processCanvas.getCont
 const fileInput=document.getElementById("videoFile"), analyzeBtn=document.getElementById("analyzeBtn"), cancelBtn=document.getElementById("cancelBtn"), playBtn=document.getElementById("playBtn"), csvBtn=document.getElementById("csvBtn"), statusEl=document.getElementById("status"), confidenceInput=document.getElementById("confidence");
 let landmarker=null, samples=[], analysisCancelled=false, analyzing=false, playbackRAF=0, sourceUrl=null, videoReady=false;
 let cycleResult=null, referenceHipWidth=null, realStrokeMarks=[];
-let multiViewAtlas=null, atlasMode=false;
+let multiViewAtlas=null, atlasMode=false, drocapResult=null;
 const exportCyclesBtn=document.getElementById("exportCyclesBtn");
 const detectCyclesBtn=document.getElementById("detectCyclesBtn"), cycleSummary=document.getElementById("cycleSummary"), cycleStatus=document.getElementById("cycleStatus"), cyclePlot=document.getElementById("cyclePlot");
 const markRealStrokeBtn=document.getElementById("markRealStrokeBtn"), clearRealStrokesBtn=document.getElementById("clearRealStrokesBtn"), realStrokeCount=document.getElementById("realStrokeCount"); const strokeCounter=document.getElementById("strokeCounter"),strokeCounterRate=document.getElementById("strokeCounterRate");
 const buildAtlasBtn=document.getElementById("buildAtlasBtn"),showVideoPoseBtn=document.getElementById("showVideoPoseBtn"),exportAtlasBtn=document.getElementById("exportAtlasBtn"),atlasPhase=document.getElementById("atlasPhase"),atlasPhaseValue=document.getElementById("atlasPhaseValue"),atlasStatus=document.getElementById("atlasStatus");
 const atlasViewMode=document.getElementById("atlasViewMode"),atlasCycleSelect=document.getElementById("atlasCycleSelect");
+const runDrocapBtn=document.getElementById("runDrocapBtn"),exportDrocapBtn=document.getElementById("exportDrocapBtn"),drocapStatus=document.getElementById("drocapStatus"),cameraPlot=document.getElementById("cameraPlot");
 const names=["nose","left_shoulder","right_shoulder","left_elbow","right_elbow","left_wrist","right_wrist","left_hip","right_hip"];
 const ids=[0,11,12,13,14,15,16,23,24];
 const connections=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24]];
@@ -324,14 +338,14 @@ window.addEventListener("resize",resizeOverlay);
 video.addEventListener("loadedmetadata",()=>{videoReady=true;resizeOverlay();ctx.clearRect(0,0,overlay.width,overlay.height);analyzeBtn.disabled=false;setStatus(`Vídeo listo (${video.duration.toFixed(1)} s). Pulsa «Analizar vídeo».`)});
 confidenceInput.addEventListener("input",()=>document.getElementById("confidenceVal").textContent=Number(confidenceInput.value).toFixed(2));
 async function loadModel(){if(landmarker)return;setStatus("Cargando modelo de detección… La primera vez puede tardar.");const vision=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");const opts={runningMode:"VIDEO",numPoses:1,minPoseDetectionConfidence:.35,minPosePresenceConfidence:.35,minTrackingConfidence:.35};try{landmarker=await PoseLandmarker.createFromOptions(vision,{...opts,baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task",delegate:"GPU"}})}catch(e){landmarker=await PoseLandmarker.createFromOptions(vision,{...opts,baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task",delegate:"CPU"}})}}
-fileInput.addEventListener("change",async()=>{const f=fileInput.files?.[0];if(!f)return;multiViewAtlas=null;atlasMode=false;hideAtlasGhosts();atlasPhase.disabled=true;atlasViewMode.disabled=true;atlasCycleSelect.disabled=true;buildAtlasBtn.disabled=true;showVideoPoseBtn.disabled=true;exportAtlasBtn.disabled=true;stopPlayback();if(sourceUrl)URL.revokeObjectURL(sourceUrl);sourceUrl=URL.createObjectURL(f);video.pause();video.src=sourceUrl;video.controls=true;video.load();samples=[];cycleResult=null;referenceHipWidth=null;realStrokeMarks=[];refreshRealStrokeControls();detectCyclesBtn.disabled=true;exportCyclesBtn.disabled=true;cycleSummary.textContent="Analiza primero el vídeo.";cycleStatus.textContent="La detección automática marca los valles de la señal. Comprueba si coinciden con el instante en que la pala está vertical y entra en el agua.";drawCyclePlot();axisMarks=[];yawMarks=[];yawSlider.value=0;pitchSlider.value=0;rollSlider.value=0;refreshOrientationLabels();refreshYawControls();setAxisMarking(false);refreshAxisControls();markAxisBtn.disabled=true;setAxisStatus("Carga y analiza el vídeo para empezar a marcar el kayak.");update3d(null);playBtn.disabled=true;csvBtn.disabled=true;analyzeBtn.disabled=true;document.getElementById("mode").textContent="Cargando";document.getElementById("fps").textContent="—";});
+fileInput.addEventListener("change",async()=>{const f=fileInput.files?.[0];if(!f)return;multiViewAtlas=null;drocapResult=null;atlasMode=false;runDrocapBtn.disabled=true;exportDrocapBtn.disabled=true;hideAtlasGhosts();atlasPhase.disabled=true;atlasViewMode.disabled=true;atlasCycleSelect.disabled=true;buildAtlasBtn.disabled=true;showVideoPoseBtn.disabled=true;exportAtlasBtn.disabled=true;stopPlayback();if(sourceUrl)URL.revokeObjectURL(sourceUrl);sourceUrl=URL.createObjectURL(f);video.pause();video.src=sourceUrl;video.controls=true;video.load();samples=[];cycleResult=null;referenceHipWidth=null;realStrokeMarks=[];refreshRealStrokeControls();detectCyclesBtn.disabled=true;exportCyclesBtn.disabled=true;cycleSummary.textContent="Analiza primero el vídeo.";cycleStatus.textContent="La detección automática marca los valles de la señal. Comprueba si coinciden con el instante en que la pala está vertical y entra en el agua.";drawCyclePlot();axisMarks=[];yawMarks=[];yawSlider.value=0;pitchSlider.value=0;rollSlider.value=0;refreshOrientationLabels();refreshYawControls();setAxisMarking(false);refreshAxisControls();markAxisBtn.disabled=true;setAxisStatus("Carga y analiza el vídeo para empezar a marcar el kayak.");update3d(null);playBtn.disabled=true;csvBtn.disabled=true;analyzeBtn.disabled=true;document.getElementById("mode").textContent="Cargando";document.getElementById("fps").textContent="—";});
 function waitForSeek(target){if(Math.abs(video.currentTime-target)<0.0005)return Promise.resolve();return new Promise((resolve,reject)=>{let timer;const done=()=>{cleanup();resolve()},fail=()=>{cleanup();reject(new Error("No se pudo leer un fotograma del vídeo."))},cleanup=()=>{clearTimeout(timer);video.removeEventListener("seeked",done);video.removeEventListener("error",fail)};video.addEventListener("seeked",done,{once:true});video.addEventListener("error",fail,{once:true});video.currentTime=target;timer=setTimeout(()=>{if(Math.abs(video.currentTime-target)<0.04){cleanup();resolve()}else{cleanup();reject(new Error("El navegador tardó demasiado en posicionarse en un fotograma."))}},3000)})}
 function packLandmarks(raw){if(!raw)return null;return ids.map(i=>{const p=raw[i];return [p.x,p.y,p.z??0,p.visibility??1,p.presence??1]})}
 function packWorldLandmarks(raw){if(!raw)return null;return ids.map(i=>{const p=raw[i];return p?[p.x,p.y,p.z??0]:null})}
 function interpolateWorld(a,b,t){if(!a)return null;if(!b||a===b)return a.map(v=>v?[...v]:null);return a.map((p,i)=>{const q=b[i];if(!p)return q?[...q]:null;if(!q)return [...p];return p.map((v,j)=>v+(q[j]-v)*t)})}
 function unpackAndInterpolate(a,b,t){if(!a)return null;if(!b||a===b)return a.map(v=>v?[...v]:null);return a.map((p,i)=>{const q=b[i];if(!p)return q?[...q]:null;if(!q)return [...p];return p.map((v,j)=>v+(q[j]-v)*t)})}
 function drawPacked(points){resizeOverlay();ctx.clearRect(0,0,overlay.width,overlay.height);if(!points){drawAxis(video.currentTime);return}const dpr=overlay.width/(video.getBoundingClientRect().width||1),vw=video.videoWidth,vh=video.videoHeight,box=video.getBoundingClientRect(),scale=Math.min(box.width/vw,box.height/vh),offX=(box.width-vw*scale)/2,offY=(box.height-vh*scale)/2;const xy=p=>({x:(p[0]*vw*scale+offX)*dpr,y:(p[1]*vh*scale+offY)*dpr});const byId={};ids.forEach((id,i)=>byId[id]=points[i]);const min=Number(confidenceInput.value);for(const [a,b] of connections){const A0=byId[a],B0=byId[b];if(!A0||!B0||Math.min(A0[3],A0[4],B0[3],B0[4])<min)continue;const A=xy(A0),B=xy(B0);ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);ctx.lineCap="round";ctx.lineWidth=2.4*dpr;ctx.strokeStyle="rgba(3,12,20,.82)";ctx.stroke();ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);ctx.lineWidth=1.15*dpr;ctx.strokeStyle="#65d6b3";ctx.stroke()}let count=0;points.forEach(p=>{if(!p||Math.min(p[3],p[4])<min)return;count++;const q=xy(p);ctx.beginPath();ctx.arc(q.x,q.y,3.0*dpr,0,Math.PI*2);ctx.fillStyle="#f8d36b";ctx.fill();ctx.lineWidth=1.1*dpr;ctx.strokeStyle="#07111d";ctx.stroke()});document.getElementById("visible").textContent=count+"/"+ids.length;drawAxis(video.currentTime)}
-async function analyze(){if(!videoReady||analyzing)return;analysisCancelled=false;analyzing=true;analyzeBtn.disabled=true;playBtn.disabled=true;csvBtn.disabled=true;cancelBtn.disabled=false;video.pause();video.controls=false;stopPlayback();samples=[];cycleResult=null;referenceHipWidth=null;multiViewAtlas=null;atlasMode=false;hideAtlasGhosts();buildAtlasBtn.disabled=true;showVideoPoseBtn.disabled=true;exportAtlasBtn.disabled=true;atlasPhase.disabled=true;atlasViewMode.disabled=true;atlasCycleSelect.disabled=true;detectCyclesBtn.disabled=true;exportCyclesBtn.disabled=true;cycleSummary.textContent="Analizando vídeo…";cycleStatus.textContent="Al terminar el análisis podrás buscar patrones repetitivos.";drawCyclePlot();document.getElementById("mode").textContent="Analizando";const duration=video.duration,step=1/60,maxSide=960,scale=Math.min(1,maxSide/Math.max(video.videoWidth,video.videoHeight));processCanvas.width=Math.max(1,Math.round(video.videoWidth*scale));processCanvas.height=Math.max(1,Math.round(video.videoHeight*scale));const total=Math.ceil(duration/step),start=performance.now();let processed=0;try{await loadModel();for(let t=0;t<duration&&!analysisCancelled;t+=step){await waitForSeek(Math.min(t,Math.max(0,duration-.001)));pctx.drawImage(video,0,0,processCanvas.width,processCanvas.height);const ts=Math.max(1,Math.round(t*1000));const result=landmarker.detectForVideo(processCanvas,ts);samples.push({time:t,points:packLandmarks(result.landmarks?.[0]),world:packWorldLandmarks(result.worldLandmarks?.[0])});processed++;if(processed%5===0||processed===total){const pct=Math.min(100,processed/total*100);setStatus(`Analizando: ${pct.toFixed(0)}% · ${processed}/${total} muestras. El vídeo se reproducirá después a velocidad normal.`);document.getElementById("fps").textContent=(processed/Math.max(.001,(performance.now()-start)/1000)).toFixed(1);await new Promise(r=>setTimeout(r,0))}}await waitForSeek(0);if(!analysisCancelled){referenceHipWidth=estimateReferenceHipWidth();document.getElementById("mode").textContent="Listo";playBtn.disabled=false;csvBtn.disabled=samples.length===0;markAxisBtn.disabled=false;detectCyclesBtn.disabled=samples.length<30;markRealStrokeBtn.disabled=false;cycleResult=null;multiViewAtlas=null;buildAtlasBtn.disabled=true;drawCyclePlot();refreshYawControls();drawAt(0);setStatus(`Análisis terminado: ${samples.length} muestras. Ya puedes reproducir el vídeo a velocidad normal.`)}else{samples=[];document.getElementById("mode").textContent="Cancelado";setStatus("Análisis cancelado. Puedes volver a iniciarlo.")}}catch(e){setStatus("Error durante el análisis: "+e.message);document.getElementById("mode").textContent="Error"}finally{analyzing=false;cancelBtn.disabled=true;analyzeBtn.disabled=false;video.controls=true}}
+async function analyze(){if(!videoReady||analyzing)return;analysisCancelled=false;analyzing=true;analyzeBtn.disabled=true;playBtn.disabled=true;csvBtn.disabled=true;cancelBtn.disabled=false;video.pause();video.controls=false;stopPlayback();samples=[];cycleResult=null;referenceHipWidth=null;multiViewAtlas=null;drocapResult=null;atlasMode=false;hideAtlasGhosts();buildAtlasBtn.disabled=true;showVideoPoseBtn.disabled=true;exportAtlasBtn.disabled=true;atlasPhase.disabled=true;atlasViewMode.disabled=true;atlasCycleSelect.disabled=true;detectCyclesBtn.disabled=true;exportCyclesBtn.disabled=true;cycleSummary.textContent="Analizando vídeo…";cycleStatus.textContent="Al terminar el análisis podrás buscar patrones repetitivos.";drawCyclePlot();document.getElementById("mode").textContent="Analizando";const duration=video.duration,step=1/60,maxSide=960,scale=Math.min(1,maxSide/Math.max(video.videoWidth,video.videoHeight));processCanvas.width=Math.max(1,Math.round(video.videoWidth*scale));processCanvas.height=Math.max(1,Math.round(video.videoHeight*scale));const total=Math.ceil(duration/step),start=performance.now();let processed=0;try{await loadModel();for(let t=0;t<duration&&!analysisCancelled;t+=step){await waitForSeek(Math.min(t,Math.max(0,duration-.001)));pctx.drawImage(video,0,0,processCanvas.width,processCanvas.height);const ts=Math.max(1,Math.round(t*1000));const result=landmarker.detectForVideo(processCanvas,ts);samples.push({time:t,points:packLandmarks(result.landmarks?.[0]),world:packWorldLandmarks(result.worldLandmarks?.[0])});processed++;if(processed%5===0||processed===total){const pct=Math.min(100,processed/total*100);setStatus(`Analizando: ${pct.toFixed(0)}% · ${processed}/${total} muestras. El vídeo se reproducirá después a velocidad normal.`);document.getElementById("fps").textContent=(processed/Math.max(.001,(performance.now()-start)/1000)).toFixed(1);await new Promise(r=>setTimeout(r,0))}}await waitForSeek(0);if(!analysisCancelled){referenceHipWidth=estimateReferenceHipWidth();document.getElementById("mode").textContent="Listo";playBtn.disabled=false;csvBtn.disabled=samples.length===0;markAxisBtn.disabled=false;detectCyclesBtn.disabled=samples.length<30;markRealStrokeBtn.disabled=false;cycleResult=null;multiViewAtlas=null;drocapResult=null;buildAtlasBtn.disabled=true;runDrocapBtn.disabled=true;exportDrocapBtn.disabled=true;drawCyclePlot();refreshYawControls();drawAt(0);setStatus(`Análisis terminado: ${samples.length} muestras. Ya puedes reproducir el vídeo a velocidad normal.`)}else{samples=[];document.getElementById("mode").textContent="Cancelado";setStatus("Análisis cancelado. Puedes volver a iniciarlo.")}}catch(e){setStatus("Error durante el análisis: "+e.message);document.getElementById("mode").textContent="Error"}finally{analyzing=false;cancelBtn.disabled=true;analyzeBtn.disabled=false;video.controls=true}}
 analyzeBtn.addEventListener("click",analyze);cancelBtn.addEventListener("click",()=>{analysisCancelled=true;cancelBtn.disabled=true;setStatus("Cancelando análisis…")});
 function findBracket(time){if(!samples.length)return null;let lo=0,hi=samples.length-1;while(lo<hi){const mid=(lo+hi+1)>>1;if(samples[mid].time<=time)lo=mid;else hi=mid-1}const a=samples[lo],b=samples[Math.min(lo+1,samples.length-1)],f=b.time>a.time?Math.max(0,Math.min(1,(time-a.time)/(b.time-a.time))):0;return {a,b,f}}
 function drawAt(time){const k=findBracket(time);if(!k){drawPacked(null);update3d(null);drawCyclePlot(time);return}const points=unpackAndInterpolate(k.a.points,k.b.points,k.f);drawPacked(points);update3d(interpolateWorld(k.a.world,k.b.world,k.f),time,points);drawCyclePlot(time)}
@@ -423,15 +437,38 @@ function poseAtCyclePhase(cycle,phase){
   const t=cycle.start+(cycle.end-cycle.start)*phase/100;
   const bracket=findBracket(t);if(!bracket)return null;
   const world=interpolateWorld(bracket.a.world,bracket.b.world,bracket.f);
-  return worldToPelvisLocal(world);
+  const local=worldToPelvisLocal(world);if(!local)return null;
+  // Filtrado de calidad, no suavizado: se ocultan articulaciones con poca confianza
+  // o con un salto aislado incompatible con los fotogramas vecinos.
+  const imagePoints=unpackAndInterpolate(bracket.a.points,bracket.b.points,bracket.f);
+  const idx=samples.indexOf(bracket.a),prev=idx>0?worldToPelvisLocal(samples[idx-1].world):null;
+  const next=idx>=0&&idx<samples.length-1?worldToPelvisLocal(samples[idx+1].world):null;
+  for(let j=0;j<local.length;j++){
+    const conf=imagePoints?.[j];
+    if(!local[j]||!conf||Math.min(conf[3]??0,conf[4]??0)<.38){local[j]=null;continue}
+    const a=prev?.[j],b=next?.[j],c=local[j];
+    if(a&&b&&a.every(Number.isFinite)&&b.every(Number.isFinite)){
+      const neighborGap=Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+      const midpoint=[(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2];
+      const spike=Math.hypot(c[0]-midpoint[0],c[1]-midpoint[1],c[2]-midpoint[2]);
+      if(neighborGap<.20&&spike>.48)local[j]=null;
+    }
+  }
+  return local;
 }
 function buildMultiViewAtlas(){
+  drocapResult=null;exportDrocapBtn.disabled=true;
   if(!cycleResult||cycleResult.phases.length<3){atlasStatus.textContent="Necesitamos al menos dos ciclos completos para comparar.";return}
   const cycles=[];
   for(let i=0;i<cycleResult.phases.length-1;i++){const start=cycleResult.phases[i],end=cycleResult.phases[i+1];if(end-start>.35&&end-start<3.5)cycles.push({start,end,index:i+1})}
   if(cycles.length<2){atlasStatus.textContent="No hay suficientes ciclos utilizables.";return}
   const phases=Array.from({length:21},(_,i)=>i*5);
-  const cyclesData=cycles.map(cycle=>({cycle,bins:phases.map(phase=>({phase,pose:poseAtCyclePhase(cycle,phase)}))}));
+  const cyclesData=cycles.map(cycle=>{
+    const bins=phases.map(phase=>({phase,pose:poseAtCyclePhase(cycle,phase)}));
+    const total=bins.length*names.length,valid=bins.reduce((n,b)=>n+(b.pose||[]).filter(Boolean).length,0);
+    const quality=total?valid/total:0;
+    return {cycle,bins,quality,valid,total};
+  });
   const medianBins=phases.map(phase=>{
     const perJoint=Array.from({length:names.length},()=>[]);
     cyclesData.forEach(cd=>{const bin=cd.bins.find(b=>b.phase===phase);bin?.pose?.forEach((p,j)=>{if(p&&p.length===3&&p.every(Number.isFinite))perJoint[j].push(p)})});
@@ -443,16 +480,19 @@ function buildMultiViewAtlas(){
     });return {phase,pose,stats};
   });
   multiViewAtlas={cycles:cycles.length,cyclesData,medianBins,source:"individual_cycles_pelvis_local"};
-  atlasCycleSelect.innerHTML=cyclesData.map((cd,i)=>`<option value="${i}">Ciclo ${i+1} · ${cd.cycle.start.toFixed(2)}–${cd.cycle.end.toFixed(2)} s</option>`).join("");
+  atlasCycleSelect.innerHTML=cyclesData.map((cd,i)=>`<option value="${i}">Ciclo ${i+1} · ${(cd.quality*100).toFixed(0)} % fiable · ${cd.cycle.start.toFixed(2)}–${cd.cycle.end.toFixed(2)} s</option>`).join("");
   atlasPhase.disabled=false;atlasViewMode.disabled=false;atlasCycleSelect.disabled=false;showVideoPoseBtn.disabled=false;exportAtlasBtn.disabled=false;atlasPhase.value=0;atlasViewMode.value="individual";atlasMode=true;showAtlasPhase(0);
   const maxSpread=Math.max(...medianBins.flatMap(b=>b.stats.map(s=>s.spread).filter(Number.isFinite)),0);
-  atlasStatus.textContent=`Se han conservado ${cycles.length} ciclos por separado. La vista individual muestra datos de una sola palada; la superposición dibuja las paladas simultáneamente; la mediana es solo una referencia estadística. Dispersión mediana máxima: ${maxSpread.toFixed(3)} unidades del modelo (no centímetros).`;
+  const avgQuality=cyclesData.reduce((n,c)=>n+c.quality,0)/cyclesData.length;
+  atlasStatus.textContent=`Se han conservado ${cycles.length} ciclos. Calidad media de puntos: ${(avgQuality*100).toFixed(0)} %. Se ocultan puntos con confianza baja o saltos aislados; no se aplica suavizado temporal. La mediana sigue siendo una referencia estadística. Dispersión máxima: ${maxSpread.toFixed(3)} unidades del modelo (no centímetros).`;
 }
 function showAtlasPhase(value){
-  if(!multiViewAtlas)return;const phase=Math.max(0,Math.min(100,Number(value)||0));const binIndex=Math.round(phase/5);const mode=atlasViewMode.value||"individual";const cycleIndex=Math.max(0,Math.min(multiViewAtlas.cyclesData.length-1,Number(atlasCycleSelect.value)||0));
+  const phase=Math.max(0,Math.min(100,Number(value)||0));const binIndex=Math.round(phase/5);
+  if(drocapResult){atlasPhaseValue.textContent=`${binIndex*5} %`;atlasMode=true;renderLocalSkeleton(drocapResult.poses[binIndex]||null,`Reconstrucción multivista · fase ${binIndex*5} % · ${drocapResult.observationCounts[binIndex]} observaciones · iteración alternada cámara/pose`);return}
+  if(!multiViewAtlas)return;const mode=atlasViewMode.value||"individual";const cycleIndex=Math.max(0,Math.min(multiViewAtlas.cyclesData.length-1,Number(atlasCycleSelect.value)||0));
   atlasPhaseValue.textContent=`${binIndex*5} %`;atlasMode=true;
   if(mode==="individual"){
-    hideAtlasGhosts();const bin=multiViewAtlas.cyclesData[cycleIndex].bins[binIndex];renderLocalSkeleton(bin?.pose||null,`Ciclo individual ${cycleIndex+1} · fase ${binIndex*5} % · sin mezclar otras paladas`);
+    hideAtlasGhosts();const cd=multiViewAtlas.cyclesData[cycleIndex],bin=cd.bins[binIndex];renderLocalSkeleton(bin?.pose||null,`Ciclo individual ${cycleIndex+1} · fase ${binIndex*5} % · calidad ${(cd.quality*100).toFixed(0)} % · puntos dudosos ocultos, sin suavizado`);
   }else if(mode==="overlay"){
     const poses=multiViewAtlas.cyclesData.map(cd=>cd.bins[binIndex]?.pose||null).filter(Boolean);renderAtlasGhosts(poses);
     const ref=multiViewAtlas.medianBins[binIndex];
@@ -467,11 +507,129 @@ buildAtlasBtn.addEventListener("click",buildMultiViewAtlas);
 atlasPhase.addEventListener("input",()=>showAtlasPhase(atlasPhase.value));
 atlasViewMode.addEventListener("change",()=>showAtlasPhase(atlasPhase.value));
 atlasCycleSelect.addEventListener("change",()=>showAtlasPhase(atlasPhase.value));
+// --- Reconstrucción multivista inspirada en DroCap ---
+// La pose compartida se representa por 21 prototipos de fase. Para cada
+// observación se estima una cámara ortográfica y se alterna cámara/pose.
+function solve3(A,b){
+  const m=A.map((r,i)=>[...r,b[i]]);
+  for(let c=0;c<3;c++){let pivot=c;for(let r=c+1;r<3;r++)if(Math.abs(m[r][c])>Math.abs(m[pivot][c]))pivot=r;
+    if(Math.abs(m[pivot][c])<1e-10)return null;[m[c],m[pivot]]=[m[pivot],m[c]];const d=m[c][c];for(let j=c;j<4;j++)m[c][j]/=d;
+    for(let r=0;r<3;r++)if(r!==c){const f=m[r][c];for(let j=c;j<4;j++)m[r][j]-=f*m[c][j]}}
+  return [m[0][3],m[1][3],m[2][3]];
+}
+function dot3(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2]}
+function norm3(a){return Math.hypot(a[0],a[1],a[2])}
+function unit3(a){const n=norm3(a);return n>1e-9?a.map(v=>v/n):null}
+function cross3(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}
+function estimateOrthoCamera(frame,pose){
+  if(!frame?.points||!pose)return null;
+  const hips=[frame.points[7],frame.points[8]];if(!hips[0]||!hips[1])return null;
+  const cx=(hips[0][0]+hips[1][0])*.5,cy=(hips[0][1]+hips[1][1])*.5;
+  const A=[[0,0,0],[0,0,0],[0,0,0]],bx=[0,0,0],by=[0,0,0];let used=0;
+  for(let j=0;j<names.length;j++){
+    const X=pose[j],q=frame.points[j];if(!X||!q||!X.every(Number.isFinite))continue;
+    const conf=Math.max(.05,Math.min(1,Math.min(q[3]??0,q[4]??0)));if(conf<.30)continue;
+    for(let a=0;a<3;a++){bx[a]+=conf*X[a]*(q[0]-cx);by[a]+=conf*X[a]*(q[1]-cy);for(let b=0;b<3;b++)A[a][b]+=conf*X[a]*X[b]}
+    used++;
+  }
+  if(used<5)return null;
+  for(let a=0;a<3;a++)A[a][a]+=.0005;
+  const vx=solve3(A,bx),vy=solve3(A,by);if(!vx||!vy)return null;
+  const sx=norm3(vx),sy=norm3(vy);if(sx<1e-5||sy<1e-5)return null;
+  const rx=unit3(vx);let yy=vy.map((v,i)=>v-dot3(vy,rx)*rx[i]);
+  const ry=unit3(yy);if(!ry)return null;
+  const normal=unit3(cross3(rx,ry));if(!normal)return null;
+  const scale=(sx+sy)*.5;let err=0,errN=0;for(let j=0;j<names.length;j++){const X=pose[j],q=frame.points[j];if(!X||!q||Math.min(q[3]??0,q[4]??0)<.30)continue;const px=cx+scale*dot3(rx,X),py=cy+scale*dot3(ry,X);err+=(px-q[0])**2+(py-q[1])**2;errN+=2}
+  return {rx,ry,normal,scale,cx,cy,used,rmse:errN?Math.sqrt(err/errN):null};
+}
+function solveJointFromViews(observations,joint,prior){
+  const A=[[0,0,0],[0,0,0],[0,0,0]],b=[0,0,0];let n=0;
+  for(const o of observations){const q=o.frame.points?.[joint],cam=o.camera;if(!q||!cam)continue;
+    const conf=Math.max(.03,Math.min(1,Math.min(q[3]??0,q[4]??0)));if(conf<.30)continue;
+    for(const [axis,value] of [[cam.rx,(q[0]-cam.cx)/cam.scale],[cam.ry,(q[1]-cam.cy)/cam.scale]]){
+      for(let a=0;a<3;a++){b[a]+=conf*axis[a]*value;for(let c=0;c<3;c++)A[a][c]+=conf*axis[a]*axis[c]}
+    }n++;
+  }
+  if(n<2)return prior?.[joint]||null;
+  // Weak monocular prior stabilizes poorly conditioned or nearly parallel views.
+  const priorWeight=.045;if(prior?.[joint])for(let a=0;a<3;a++){A[a][a]+=priorWeight;b[a]+=priorWeight*prior[joint][a]}
+  for(let a=0;a<3;a++)A[a][a]+=.00001;
+  return solve3(A,b);
+}
+function medianPose(poses){
+  return names.map((_,j)=>{const valid=poses.map(p=>p?.[j]).filter(p=>p&&p.every(Number.isFinite));if(!valid.length)return null;return [0,1,2].map(k=>median(valid.map(p=>p[k])))});
+}
+function phaseFrames(cycle,bin){
+  const phase=bin*5/100,t=cycle.start+(cycle.end-cycle.start)*phase;
+  const br=findBracket(t);if(!br)return null;
+  const frame={time:t,points:unpackAndInterpolate(br.a.points,br.b.points,br.f),world:interpolateWorld(br.a.world,br.b.world,br.f)};
+  const local=worldToPelvisLocal(frame.world);if(!local)return null;
+  return {frame,local};
+}
+function enforceBoneRatios(poses){
+  const edges=connections.map(([a,b])=>[ids.indexOf(a),ids.indexOf(b)]).filter(e=>e[0]>=0&&e[1]>=0);
+  const targets=edges.map(([a,b])=>median(poses.map(p=>p?.[a]&&p?.[b]?norm3(p[a].map((v,k)=>v-p[b][k])):null).filter(Number.isFinite)));
+  // A restrained correction, not a rigid-body assumption: each segment may still articulate.
+  for(let iter=0;iter<2;iter++)for(const pose of poses)if(pose)edges.forEach(([a,b],e)=>{
+    const A=pose[a],B=pose[b],target=targets[e];if(!A||!B||!Number.isFinite(target)||target<.015)return;
+    const d=B.map((v,k)=>v-A[k]),len=norm3(d);if(len<1e-6)return;const correction=(len-target)/len*.18;
+    for(let k=0;k<3;k++)B[k]-=d[k]*correction;
+  });
+  return targets;
+}
+function drawCameraPlot(cameras){
+  const c=cameraPlot,rect=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2),w=Math.max(1,Math.round(rect.width*dpr)),h=Math.max(1,Math.round(105*dpr));c.width=w;c.height=h;const g=c.getContext('2d');g.clearRect(0,0,w,h);if(!cameras?.length)return;
+  g.strokeStyle='#26364d';g.lineWidth=1*dpr;g.beginPath();g.moveTo(10*dpr,h/2);g.lineTo(w-10*dpr,h/2);g.stroke();
+  g.strokeStyle='#65d6b3';g.lineWidth=2*dpr;g.beginPath();cameras.forEach((v,i)=>{const x=10*dpr+(w-20*dpr)*(i/Math.max(1,cameras.length-1)),y=h/2-v*h*.20;if(i===0)g.moveTo(x,y);else g.lineTo(x,y)});g.stroke();
+}
+function runDrocapReconstruction(){
+  if(!cycleResult||cycleResult.phases.length<3){drocapStatus.textContent='Necesitamos al menos dos ciclos completos.';return}
+  const cycles=[];for(let i=0;i<cycleResult.phases.length-1;i++){const start=cycleResult.phases[i],end=cycleResult.phases[i+1];if(end-start>.45&&end-start<3.2)cycles.push({start,end,index:i})}
+  if(cycles.length<2){drocapStatus.textContent='No hay suficientes ciclos completos válidos.';return}
+  runDrocapBtn.disabled=true;exportDrocapBtn.disabled=true;drocapStatus.textContent='Estimando las cámaras y preparando las observaciones…';
+  setTimeout(()=>{
+    try{
+      const bins=Array.from({length:21},(_,i)=>({phase:i*5,items:[]}));
+      cycles.forEach(cycle=>bins.forEach((bin,bi)=>{const item=phaseFrames(cycle,bi);if(item)bin.items.push(item)}));
+      const usable=bins.filter(b=>b.items.length>=2);if(usable.length<12)throw new Error('Hay muy pocas observaciones válidas en las fases del ciclo.');
+      const poses=bins.map(bin=>medianPose(bin.items.map(x=>x.local)));
+      let allCameras=[],allCounts=[];
+      // Alternating camera/pose refinement, analogous in spirit to bundle adjustment.
+      for(let iteration=0;iteration<3;iteration++){
+        allCameras=[];allCounts=[];
+        bins.forEach((bin,bi)=>{
+          const observations=[];
+          bin.items.forEach(item=>{const camera=estimateOrthoCamera(item.frame,poses[bi]);if(camera)observations.push({...item,camera})});
+          allCameras.push(...observations.map(o=>({time:o.frame.time,normal:o.camera.normal,angle:Math.atan2(o.camera.normal[2],o.camera.normal[0])})));allCounts[bi]=observations.length;
+          if(observations.length>=2){const next=names.map((_,j)=>solveJointFromViews(observations,j,poses[bi]));poses[bi]=next}
+        });
+      }
+      const targets=enforceBoneRatios(poses);
+      const validCams=allCameras.filter(c=>c.normal&&Number.isFinite(c.angle));
+      let maxAngle=0;for(let i=0;i<validCams.length;i++)for(let j=i+1;j<validCams.length;j++){const d=Math.max(-1,Math.min(1,Math.abs(dot3(validCams[i].normal,validCams[j].normal))));maxAngle=Math.max(maxAngle,Math.acos(d)*180/Math.PI)}
+      const avgObs=allCounts.reduce((a,b)=>a+b,0)/allCounts.length;const reproj=median(validCams.map(c=>c.rmse).filter(Number.isFinite));if(validCams.length<cycles.length*4||!Number.isFinite(reproj))throw new Error('No se han podido estimar suficientes orientaciones de cámara fiables. Comprueba que se detecten hombros, codos, muñecas y caderas en varias perspectivas.');
+      const validPose=poses.filter(p=>p&&p.some(Boolean)).length;
+      if(validPose<12)throw new Error('La solución no tiene suficientes fases 3D válidas. Comprueba que el cuerpo se detecta bien.');
+      drocapResult={poses,observationCounts:allCounts,cameras:validCams,boneTargets:targets,cycles:cycles.length,viewSpread:maxAngle,avgObs,reprojectionError:reproj};
+      multiViewAtlas=null;atlasMode=true;atlasPhase.disabled=false;atlasPhase.value=0;atlasPhaseValue.textContent='0 %';atlasViewMode.disabled=true;atlasCycleSelect.disabled=true;showVideoPoseBtn.disabled=false;exportDrocapBtn.disabled=false;showAtlasPhase(0);drawCameraPlot(validCams.map(c=>c.angle));
+      const warning=maxAngle<12?' ADVERTENCIA: la diversidad angular estimada es baja; la profundidad será poco fiable.':maxAngle<25?' La diversidad angular es moderada.':' Hay diversidad angular útil entre las vistas.';
+      drocapStatus.textContent=`Reconstrucción terminada: ${cycles.length} ciclos, ${validCams.length} estimaciones de cámara, ${avgObs.toFixed(1)} observaciones por fase y ${maxAngle.toFixed(0)}° de diversidad angular estimada y error de reproyección mediano ${(reproj*100).toFixed(2)} % de imagen.${warning} La escala sigue siendo relativa y el resultado requiere validación visual.`;
+      atlasStatus.textContent='La visualización 3D muestra ahora la reconstrucción multivista experimental. Usa el slider para recorrer las fases.';
+    }catch(e){drocapStatus.textContent='No se pudo reconstruir: '+e.message;drawCameraPlot([])}
+    finally{runDrocapBtn.disabled=false}
+  },40);
+}
+runDrocapBtn.addEventListener('click',runDrocapReconstruction);
+exportDrocapBtn.addEventListener('click',()=>{
+  if(!drocapResult)return;const rows=[['phase_percent','landmark','x_relative','y_relative','z_relative','camera_observations','estimated_view_spread_deg','median_reprojection_error_normalized']];
+  drocapResult.poses.forEach((pose,i)=>pose?.forEach((p,j)=>{if(p)rows.push([i*5,names[j],p[0],p[1],p[2],drocapResult.observationCounts[i]??0,drocapResult.viewSpread,drocapResult.reprojectionError])}));
+  const csv=rows.map(r=>r.join(',')).join('\n'),blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='kayak_pose_0_32_reconstruccion_multivista.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
 showVideoPoseBtn.addEventListener("click",()=>{atlasMode=false;hideAtlasGhosts();drawAt(video.currentTime);atlasStatus.textContent="Vista del vídeo restaurada. Los ciclos individuales siguen disponibles."});
 exportAtlasBtn.addEventListener("click",()=>{if(!multiViewAtlas)return;const rows=[["cycle_index","phase_percent","landmark","local_x","local_y","local_z"]];
   multiViewAtlas.cyclesData.forEach((cd,i)=>cd.bins.forEach(bin=>bin.pose?.forEach((p,j)=>rows.push([i+1,bin.phase,names[j],p?.[0]??"",p?.[1]??"",p?.[2]??""]))));
   multiViewAtlas.medianBins.forEach(bin=>bin.pose.forEach((p,j)=>rows.push(["median",bin.phase,names[j],p?.[0]??"",p?.[1]??"",p?.[2]??""])));
-  const csv=rows.map(r=>r.join(",")).join("\n"),blob=new Blob([csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="kayak_pose_0_30_ciclos_individuales.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
+  const csv=rows.map(r=>r.join(",")).join("\n"),blob=new Blob([csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="kayak_pose_0_31_ciclos_individuales.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
 
 function detectStrokeRepetitions(){
   if(samples.length<30)return;
@@ -545,7 +703,7 @@ function detectStrokeRepetitions(){
   }
   const duration=samples[samples.length-1].time-samples[0].time;
   if(!best||best.corr<.20||duration/(best.lag*dt)<2){
-    cycleResult=null;exportCyclesBtn.disabled=true;buildAtlasBtn.disabled=true;cycleSummary.textContent="No hay repetición suficientemente clara";
+    cycleResult=null;exportCyclesBtn.disabled=true;buildAtlasBtn.disabled=true;runDrocapBtn.disabled=true;exportDrocapBtn.disabled=true;cycleSummary.textContent="No hay repetición suficientemente clara";
     cycleStatus.textContent="No se ha encontrado una señal periódica fiable. Puede que los brazos estén ocultos, haya pocas paladas o el movimiento de cámara afecte a la estimación. No se fuerza un resultado.";drawCyclePlot();return;
   }
   const period=best.lag*dt,signal=best.signal;
@@ -557,7 +715,7 @@ function detectStrokeRepetitions(){
   const troughs=getPeaks(signal.map(v=>-v));
   troughs.forEach(i=>phases.push(samples[i].time));
   if(phases.length<3){
-    cycleResult=null;exportCyclesBtn.disabled=true;buildAtlasBtn.disabled=true;cycleSummary.textContent="Patrón periódico, pero fases poco claras";
+    cycleResult=null;exportCyclesBtn.disabled=true;buildAtlasBtn.disabled=true;runDrocapBtn.disabled=true;exportDrocapBtn.disabled=true;cycleSummary.textContent="Patrón periódico, pero fases poco claras";
     cycleStatus.textContent=`La señal «${best.name}» repite aproximadamente cada ${period.toFixed(2)} s, pero no hay suficientes fases claras para exportar ciclos. Prueba otro tramo donde se vean mejor los brazos.`;drawCyclePlot();return;
   }
   const cycleDurations=phases.slice(1).map((t,i)=>t-phases[i]);
@@ -566,7 +724,7 @@ function detectStrokeRepetitions(){
   const variability=meanCycle?sdCycle/meanCycle:0;
   cycleResult={signal,phases,period,confidence:best.corr,duration,cycleDurations,meanCycle,variability,signalName:best.name};
   exportCyclesBtn.disabled=phases.length<2;
-  buildAtlasBtn.disabled=phases.length<3;
+  buildAtlasBtn.disabled=phases.length<3;runDrocapBtn.disabled=phases.length<3;
   cycleSummary.textContent=`Patrón ≈ ${period.toFixed(2)} s · ${Math.round(60/period)} ciclos/min · correlación ${best.corr.toFixed(2)}`;
   cycleResult.baseStatus=`Señal utilizada: ${best.name}. ${phases.length} valles candidatos (${phases.length-1} ciclos completos). Se filtran candidatos demasiado próximos para reducir dobles detecciones. La fase 0 se sitúa en el valle, que en tu vídeo coincide con la pala vertical. Duración media: ${meanCycle.toFixed(2)} s; variación: ${(variability*100).toFixed(1)} %. Los valles automáticos son candidatos, no detecciones confirmadas.`;
   refreshCycleValidation();
@@ -595,13 +753,13 @@ function exportAlignedCycles(){
     }
   }
   const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
-  a.href=url;a.download="kayak_pose_0_30_ciclos_alineados.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  a.href=url;a.download="kayak_pose_0_32_ciclos_alineados.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 exportCyclesBtn.addEventListener("click",exportAlignedCycles);
 
 window.addEventListener("resize",drawCyclePlot);
 
-csvBtn.addEventListener("click",()=>{if(!samples.length)return;const header=["time_seconds","landmark","x_normalized","y_normalized","z_model","visibility","presence","world_x_m","world_y_m","world_z_m","pelvis_local_x","pelvis_local_y","pelvis_local_z","kayak_axis_angle_deg","kayak_stern_x","kayak_stern_y","kayak_cockpit_x","kayak_cockpit_y","kayak_bow_x","kayak_bow_y"],lines=[header.join(",")];samples.forEach(frame=>{const ax=getAxisAt(frame.time),angle=ax?Math.atan2(ax.bow.y-ax.stern.y,ax.bow.x-ax.stern.x)*180/Math.PI:"";frame.points?.forEach((p,i)=>{if(p){const w=frame.world?.[i],local=worldToPelvisLocal(frame.world)?.[i];lines.push([frame.time.toFixed(4),names[i],p[0].toFixed(6),p[1].toFixed(6),p[2].toFixed(6),p[3].toFixed(4),p[4].toFixed(4),w?.[0]??"",w?.[1]??"",w?.[2]??"",local?.[0]??"",local?.[1]??"",local?.[2]??"",angle,ax?.stern.x??"",ax?.stern.y??"",ax?.cockpit.x??"",ax?.cockpit.y??"",ax?.bow.x??"",ax?.bow.y??""].join(","))}})});const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="kayak_pose_0_30_coordenadas_estabilizadas.csv";a.click();URL.revokeObjectURL(url)});
+csvBtn.addEventListener("click",()=>{if(!samples.length)return;const header=["time_seconds","landmark","x_normalized","y_normalized","z_model","visibility","presence","world_x_m","world_y_m","world_z_m","pelvis_local_x","pelvis_local_y","pelvis_local_z","kayak_axis_angle_deg","kayak_stern_x","kayak_stern_y","kayak_cockpit_x","kayak_cockpit_y","kayak_bow_x","kayak_bow_y"],lines=[header.join(",")];samples.forEach(frame=>{const ax=getAxisAt(frame.time),angle=ax?Math.atan2(ax.bow.y-ax.stern.y,ax.bow.x-ax.stern.x)*180/Math.PI:"";frame.points?.forEach((p,i)=>{if(p){const w=frame.world?.[i],local=worldToPelvisLocal(frame.world)?.[i];lines.push([frame.time.toFixed(4),names[i],p[0].toFixed(6),p[1].toFixed(6),p[2].toFixed(6),p[3].toFixed(4),p[4].toFixed(4),w?.[0]??"",w?.[1]??"",w?.[2]??"",local?.[0]??"",local?.[1]??"",local?.[2]??"",angle,ax?.stern.x??"",ax?.stern.y??"",ax?.cockpit.x??"",ax?.cockpit.y??"",ax?.bow.x??"",ax?.bow.y??""].join(","))}})});const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="kayak_pose_0_32_coordenadas_estabilizadas.csv";a.click();URL.revokeObjectURL(url)});
 
 </script>
 </body>
