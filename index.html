@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Kayak Pose 0.32</title>
+<title>Kayak Pose 0.33</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--muted:#9fb0c6;--line:#26364d;--accent:#65d6b3}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf4ff;font:15px system-ui,-apple-system,Segoe UI,sans-serif}
@@ -34,7 +34,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 </head>
 <body>
 <main>
-  <h1>Kayak Pose <span style="color:var(--accent)">0.32</span></h1>
+  <h1>Kayak Pose <span style="color:var(--accent)">0.33</span></h1>
   <p class="sub">Seguimiento del tren superior y primera visualización 3D experimental.</p>
 
   <section class="panel">
@@ -169,7 +169,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   </section>
 
   <section class="panel">
-    <b>Qué cambia en esta versión (0.32)</b>
+    <b>Qué cambia en esta versión (0.33)</b>
     <ul class="hint">
       <li>El vídeo se analiza primero, a un ritmo independiente de la reproducción.</li>
       <li>Después se reproduce a velocidad normal y el esqueleto se sincroniza usando las marcas de tiempo guardadas.</li>
@@ -600,14 +600,17 @@ function runDrocapReconstruction(){
         bins.forEach((bin,bi)=>{
           const observations=[];
           bin.items.forEach(item=>{const camera=estimateOrthoCamera(item.frame,poses[bi]);if(camera)observations.push({...item,camera})});
-          allCameras.push(...observations.map(o=>({time:o.frame.time,normal:o.camera.normal,angle:Math.atan2(o.camera.normal[2],o.camera.normal[0])})));allCounts[bi]=observations.length;
+          allCameras.push(...observations.map(o=>({time:o.frame.time,normal:o.camera.normal,angle:Math.atan2(o.camera.normal[2],o.camera.normal[0]),rmse:o.camera.rmse,used:o.camera.used})));allCounts[bi]=observations.length;
           if(observations.length>=2){const next=names.map((_,j)=>solveJointFromViews(observations,j,poses[bi]));poses[bi]=next}
         });
       }
       const targets=enforceBoneRatios(poses);
       const validCams=allCameras.filter(c=>c.normal&&Number.isFinite(c.angle));
       let maxAngle=0;for(let i=0;i<validCams.length;i++)for(let j=i+1;j<validCams.length;j++){const d=Math.max(-1,Math.min(1,Math.abs(dot3(validCams[i].normal,validCams[j].normal))));maxAngle=Math.max(maxAngle,Math.acos(d)*180/Math.PI)}
-      const avgObs=allCounts.reduce((a,b)=>a+b,0)/allCounts.length;const reproj=median(validCams.map(c=>c.rmse).filter(Number.isFinite));if(validCams.length<cycles.length*4||!Number.isFinite(reproj))throw new Error('No se han podido estimar suficientes orientaciones de cámara fiables. Comprueba que se detecten hombros, codos, muñecas y caderas en varias perspectivas.');
+      const avgObs=allCounts.reduce((a,b)=>a+b,0)/allCounts.length;const reproj=median(validCams.map(c=>c.rmse).filter(Number.isFinite));if(validCams.length<cycles.length*4||!Number.isFinite(reproj)){
+        const validBins=allCounts.filter(n=>n>=2).length;
+        throw new Error(`Solo se han estimado ${validCams.length} cámaras válidas en ${validBins}/21 fases (se necesitan al menos ${cycles.length*4} cámaras). Revisa que haya varios ciclos completos y puntos visibles; no basta con que el detector encuentre el cuerpo en una sola perspectiva.`);
+      }
       const validPose=poses.filter(p=>p&&p.some(Boolean)).length;
       if(validPose<12)throw new Error('La solución no tiene suficientes fases 3D válidas. Comprueba que el cuerpo se detecta bien.');
       drocapResult={poses,observationCounts:allCounts,cameras:validCams,boneTargets:targets,cycles:cycles.length,viewSpread:maxAngle,avgObs,reprojectionError:reproj};
@@ -623,7 +626,7 @@ runDrocapBtn.addEventListener('click',runDrocapReconstruction);
 exportDrocapBtn.addEventListener('click',()=>{
   if(!drocapResult)return;const rows=[['phase_percent','landmark','x_relative','y_relative','z_relative','camera_observations','estimated_view_spread_deg','median_reprojection_error_normalized']];
   drocapResult.poses.forEach((pose,i)=>pose?.forEach((p,j)=>{if(p)rows.push([i*5,names[j],p[0],p[1],p[2],drocapResult.observationCounts[i]??0,drocapResult.viewSpread,drocapResult.reprojectionError])}));
-  const csv=rows.map(r=>r.join(',')).join('\n'),blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='kayak_pose_0_32_reconstruccion_multivista.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const csv=rows.map(r=>r.join(',')).join('\n'),blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='kayak_pose_0_33_reconstruccion_multivista.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
 showVideoPoseBtn.addEventListener("click",()=>{atlasMode=false;hideAtlasGhosts();drawAt(video.currentTime);atlasStatus.textContent="Vista del vídeo restaurada. Los ciclos individuales siguen disponibles."});
 exportAtlasBtn.addEventListener("click",()=>{if(!multiViewAtlas)return;const rows=[["cycle_index","phase_percent","landmark","local_x","local_y","local_z"]];
@@ -753,13 +756,13 @@ function exportAlignedCycles(){
     }
   }
   const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
-  a.href=url;a.download="kayak_pose_0_32_ciclos_alineados.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  a.href=url;a.download="kayak_pose_0_33_ciclos_alineados.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 exportCyclesBtn.addEventListener("click",exportAlignedCycles);
 
 window.addEventListener("resize",drawCyclePlot);
 
-csvBtn.addEventListener("click",()=>{if(!samples.length)return;const header=["time_seconds","landmark","x_normalized","y_normalized","z_model","visibility","presence","world_x_m","world_y_m","world_z_m","pelvis_local_x","pelvis_local_y","pelvis_local_z","kayak_axis_angle_deg","kayak_stern_x","kayak_stern_y","kayak_cockpit_x","kayak_cockpit_y","kayak_bow_x","kayak_bow_y"],lines=[header.join(",")];samples.forEach(frame=>{const ax=getAxisAt(frame.time),angle=ax?Math.atan2(ax.bow.y-ax.stern.y,ax.bow.x-ax.stern.x)*180/Math.PI:"";frame.points?.forEach((p,i)=>{if(p){const w=frame.world?.[i],local=worldToPelvisLocal(frame.world)?.[i];lines.push([frame.time.toFixed(4),names[i],p[0].toFixed(6),p[1].toFixed(6),p[2].toFixed(6),p[3].toFixed(4),p[4].toFixed(4),w?.[0]??"",w?.[1]??"",w?.[2]??"",local?.[0]??"",local?.[1]??"",local?.[2]??"",angle,ax?.stern.x??"",ax?.stern.y??"",ax?.cockpit.x??"",ax?.cockpit.y??"",ax?.bow.x??"",ax?.bow.y??""].join(","))}})});const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="kayak_pose_0_32_coordenadas_estabilizadas.csv";a.click();URL.revokeObjectURL(url)});
+csvBtn.addEventListener("click",()=>{if(!samples.length)return;const header=["time_seconds","landmark","x_normalized","y_normalized","z_model","visibility","presence","world_x_m","world_y_m","world_z_m","pelvis_local_x","pelvis_local_y","pelvis_local_z","kayak_axis_angle_deg","kayak_stern_x","kayak_stern_y","kayak_cockpit_x","kayak_cockpit_y","kayak_bow_x","kayak_bow_y"],lines=[header.join(",")];samples.forEach(frame=>{const ax=getAxisAt(frame.time),angle=ax?Math.atan2(ax.bow.y-ax.stern.y,ax.bow.x-ax.stern.x)*180/Math.PI:"";frame.points?.forEach((p,i)=>{if(p){const w=frame.world?.[i],local=worldToPelvisLocal(frame.world)?.[i];lines.push([frame.time.toFixed(4),names[i],p[0].toFixed(6),p[1].toFixed(6),p[2].toFixed(6),p[3].toFixed(4),p[4].toFixed(4),w?.[0]??"",w?.[1]??"",w?.[2]??"",local?.[0]??"",local?.[1]??"",local?.[2]??"",angle,ax?.stern.x??"",ax?.stern.y??"",ax?.cockpit.x??"",ax?.cockpit.y??"",ax?.bow.x??"",ax?.bow.y??""].join(","))}})});const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="kayak_pose_0_33_coordenadas_estabilizadas.csv";a.click();URL.revokeObjectURL(url)});
 
 </script>
 </body>
