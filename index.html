@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Kayak Pose 0.18</title>
+<title>Kayak Pose 0.19</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--muted:#9fb0c6;--line:#26364d;--accent:#65d6b3}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf4ff;font:15px system-ui,-apple-system,Segoe UI,sans-serif}
@@ -34,7 +34,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 </head>
 <body>
 <main>
-  <h1>Kayak Pose <span style="color:var(--accent)">0.18</span></h1>
+  <h1>Kayak Pose <span style="color:var(--accent)">0.19</span></h1>
   <p class="sub">Seguimiento del tren superior y primera visualización 3D experimental.</p>
 
   <section class="panel">
@@ -107,6 +107,17 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   </section>
 
   <section class="panel">
+    <b>Movimiento de cámara (experimental)</b>
+    <p class="hint">Estima cómo se desplaza el fondo entre fotogramas mediante puntos visuales y una transformación 2D robusta. Intenta excluir el cuerpo y el kayak usando las detecciones y las marcas manuales. Esto NO es todavía SLAM ni calcula la posición 3D del dron: sirve para comprobar si el vídeo contiene suficientes referencias estáticas para estimar el movimiento de cámara.</p>
+    <div class="row">
+      <button id="cameraMotionBtn" class="secondary" type="button" disabled>Estimar movimiento del fondo</button>
+      <button id="cameraCsvBtn" class="secondary" type="button" disabled>Exportar movimiento CSV</button>
+    </div>
+    <p id="cameraMotionSummary" class="hint">Analiza primero el vídeo. Para mejorar la máscara, marca popa, bañera y proa en varios cambios de perspectiva.</p>
+    <p id="cameraMotionStatus" class="hint">Se procesarán aproximadamente 4 fotogramas por segundo a baja resolución para que la prueba sea viable en iPhone.</p>
+  </section>
+
+  <section class="panel">
     <b>Detección</b>
     <div class="controls" style="margin-top:12px">
       <div class="control">
@@ -135,9 +146,10 @@ input[type=range]{width:100%;accent-color:var(--accent)}
       <li>Ajuste manual de orientación 3D por instantes clave, con interpolación angular entre ajustes.</li>
       <li>Detección experimental de patrones repetitivos de palada mediante distancias relativas muñeca-hombros en las estimaciones espaciales.</li>
       <li>Exportación de ciclos alineados por fase, con tiempo, número de ciclo, duración del ciclo, coordenadas articulares y ángulo 2D proyectado del eje del kayak cuando hay marcas manuales.</li>
+      <li>Estimación experimental del movimiento aparente del fondo mediante seguimiento de puntos y homografía 2D, excluyendo aproximadamente el cuerpo y el kayak.</li>
       <li>CSV con coordenadas 2D, estimaciones espaciales 3D y orientación del eje del kayak en la imagen.</li>
     </ul>
-    <p class="hint"><b>Importante:</b> la orientación 3D de esta versión se corrige manualmente mediante ajustes guardados en instantes clave. La interpolación solo mantiene visualmente la continuidad entre esos ajustes: no reconstruye automáticamente el rumbo 3D ni separa el movimiento del dron y el giro real del kayak. Las coordenadas de MediaPipe siguen siendo estimaciones monoculares, no medidas biomecánicas calibradas. El análisis se guarda temporalmente en la memoria de esta página. Si la cierras o recargas, tendrás que analizar el vídeo otra vez. El análisis a 60 muestras/s intenta conservar cada instante de un vídeo de 60 FPS. La vista 3D usa estimaciones monoculares del modelo; todavía no compensa la órbita del dron, no está calibrada y no debe utilizarse como medición biomecánica real. La detección de repeticiones es una primera herramienta para alinear fases similares. La exportación por fase prepara los datos para comparar ciclos y vistas; todavía no combina perspectivas ni reconstruye una geometría 3D multi-vista.</p>
+    <p class="hint"><b>Importante:</b> el nuevo análisis de movimiento del fondo solo estima transformaciones 2D entre imágenes. No equivale a SLAM, no obtiene una trayectoria 3D métrica del dron y puede fallar si predominan el agua, reflejos, vegetación móvil o cambios fuertes de perspectiva. La orientación 3D de esta versión se corrige manualmente mediante ajustes guardados en instantes clave. La interpolación solo mantiene visualmente la continuidad entre esos ajustes: no reconstruye automáticamente el rumbo 3D ni separa el movimiento del dron y el giro real del kayak. Las coordenadas de MediaPipe siguen siendo estimaciones monoculares, no medidas biomecánicas calibradas. El análisis se guarda temporalmente en la memoria de esta página. Si la cierras o recargas, tendrás que analizar el vídeo otra vez. El análisis a 60 muestras/s intenta conservar cada instante de un vídeo de 60 FPS. La vista 3D usa estimaciones monoculares del modelo; todavía no compensa la órbita del dron, no está calibrada y no debe utilizarse como medición biomecánica real. La detección de repeticiones es una primera herramienta para alinear fases similares. La exportación por fase prepara los datos para comparar ciclos y vistas; todavía no combina perspectivas ni reconstruye una geometría 3D multi-vista.</p>
   </section>
 </main>
 
@@ -152,6 +164,9 @@ const fileInput=document.getElementById("videoFile"), analyzeBtn=document.getEle
 let landmarker=null, samples=[], analysisCancelled=false, analyzing=false, playbackRAF=0, sourceUrl=null, videoReady=false;
 let cycleResult=null;
 const exportCyclesBtn=document.getElementById("exportCyclesBtn");
+const cameraMotionBtn=document.getElementById("cameraMotionBtn"), cameraCsvBtn=document.getElementById("cameraCsvBtn"), cameraMotionSummary=document.getElementById("cameraMotionSummary"), cameraMotionStatus=document.getElementById("cameraMotionStatus");
+let cameraMotionSamples=[], estimatingCameraMotion=false;
+const motionCanvas=document.createElement("canvas"), motionCtx=motionCanvas.getContext("2d",{willReadFrequently:true});
 const detectCyclesBtn=document.getElementById("detectCyclesBtn"), cycleSummary=document.getElementById("cycleSummary"), cycleStatus=document.getElementById("cycleStatus"), cyclePlot=document.getElementById("cyclePlot");
 const names=["nose","left_shoulder","right_shoulder","left_elbow","right_elbow","left_wrist","right_wrist","left_hip","right_hip"];
 const ids=[0,11,12,13,14,15,16,23,24];
@@ -245,14 +260,14 @@ window.addEventListener("resize",resizeOverlay);
 video.addEventListener("loadedmetadata",()=>{videoReady=true;resizeOverlay();ctx.clearRect(0,0,overlay.width,overlay.height);analyzeBtn.disabled=false;setStatus(`Vídeo listo (${video.duration.toFixed(1)} s). Pulsa «Analizar vídeo».`)});
 confidenceInput.addEventListener("input",()=>document.getElementById("confidenceVal").textContent=Number(confidenceInput.value).toFixed(2));
 async function loadModel(){if(landmarker)return;setStatus("Cargando modelo de detección… La primera vez puede tardar.");const vision=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");const opts={runningMode:"VIDEO",numPoses:1,minPoseDetectionConfidence:.35,minPosePresenceConfidence:.35,minTrackingConfidence:.35};try{landmarker=await PoseLandmarker.createFromOptions(vision,{...opts,baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task",delegate:"GPU"}})}catch(e){landmarker=await PoseLandmarker.createFromOptions(vision,{...opts,baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task",delegate:"CPU"}})}}
-fileInput.addEventListener("change",async()=>{const f=fileInput.files?.[0];if(!f)return;stopPlayback();if(sourceUrl)URL.revokeObjectURL(sourceUrl);sourceUrl=URL.createObjectURL(f);video.pause();video.src=sourceUrl;video.controls=true;video.load();samples=[];cycleResult=null;detectCyclesBtn.disabled=true;exportCyclesBtn.disabled=true;cycleSummary.textContent="Analiza primero el vídeo.";cycleStatus.textContent="La detección es orientativa. Comprueba que los marcadores coincidan con el ritmo real de la palada.";drawCyclePlot();axisMarks=[];yawMarks=[];yawSlider.value=0;pitchSlider.value=0;rollSlider.value=0;refreshOrientationLabels();refreshYawControls();setAxisMarking(false);refreshAxisControls();markAxisBtn.disabled=true;setAxisStatus("Carga y analiza el vídeo para empezar a marcar el kayak.");update3d(null);playBtn.disabled=true;csvBtn.disabled=true;analyzeBtn.disabled=true;document.getElementById("mode").textContent="Cargando";document.getElementById("fps").textContent="—";});
+fileInput.addEventListener("change",async()=>{const f=fileInput.files?.[0];if(!f)return;stopPlayback();if(sourceUrl)URL.revokeObjectURL(sourceUrl);sourceUrl=URL.createObjectURL(f);video.pause();video.src=sourceUrl;video.controls=true;video.load();samples=[];cycleResult=null;cameraMotionSamples=[];cameraMotionBtn.disabled=true;cameraCsvBtn.disabled=true;cameraMotionSummary.textContent="Analiza primero el vídeo.";cameraMotionStatus.textContent="Se procesarán aproximadamente 4 fotogramas por segundo a baja resolución.";detectCyclesBtn.disabled=true;exportCyclesBtn.disabled=true;cycleSummary.textContent="Analiza primero el vídeo.";cycleStatus.textContent="La detección es orientativa. Comprueba que los marcadores coincidan con el ritmo real de la palada.";drawCyclePlot();axisMarks=[];yawMarks=[];yawSlider.value=0;pitchSlider.value=0;rollSlider.value=0;refreshOrientationLabels();refreshYawControls();setAxisMarking(false);refreshAxisControls();markAxisBtn.disabled=true;setAxisStatus("Carga y analiza el vídeo para empezar a marcar el kayak.");update3d(null);playBtn.disabled=true;csvBtn.disabled=true;analyzeBtn.disabled=true;document.getElementById("mode").textContent="Cargando";document.getElementById("fps").textContent="—";});
 function waitForSeek(target){if(Math.abs(video.currentTime-target)<0.0005)return Promise.resolve();return new Promise((resolve,reject)=>{let timer;const done=()=>{cleanup();resolve()},fail=()=>{cleanup();reject(new Error("No se pudo leer un fotograma del vídeo."))},cleanup=()=>{clearTimeout(timer);video.removeEventListener("seeked",done);video.removeEventListener("error",fail)};video.addEventListener("seeked",done,{once:true});video.addEventListener("error",fail,{once:true});video.currentTime=target;timer=setTimeout(()=>{if(Math.abs(video.currentTime-target)<0.04){cleanup();resolve()}else{cleanup();reject(new Error("El navegador tardó demasiado en posicionarse en un fotograma."))}},3000)})}
 function packLandmarks(raw){if(!raw)return null;return ids.map(i=>{const p=raw[i];return [p.x,p.y,p.z??0,p.visibility??1,p.presence??1]})}
 function packWorldLandmarks(raw){if(!raw)return null;return ids.map(i=>{const p=raw[i];return p?[p.x,p.y,p.z??0]:null})}
 function interpolateWorld(a,b,t){if(!a)return null;if(!b||a===b)return a.map(v=>v?[...v]:null);return a.map((p,i)=>{const q=b[i];if(!p)return q?[...q]:null;if(!q)return [...p];return p.map((v,j)=>v+(q[j]-v)*t)})}
 function unpackAndInterpolate(a,b,t){if(!a)return null;if(!b||a===b)return a.map(v=>v?[...v]:null);return a.map((p,i)=>{const q=b[i];if(!p)return q?[...q]:null;if(!q)return [...p];return p.map((v,j)=>v+(q[j]-v)*t)})}
 function drawPacked(points){resizeOverlay();ctx.clearRect(0,0,overlay.width,overlay.height);if(!points){drawAxis(video.currentTime);return}const dpr=overlay.width/(video.getBoundingClientRect().width||1),vw=video.videoWidth,vh=video.videoHeight,box=video.getBoundingClientRect(),scale=Math.min(box.width/vw,box.height/vh),offX=(box.width-vw*scale)/2,offY=(box.height-vh*scale)/2;const xy=p=>({x:(p[0]*vw*scale+offX)*dpr,y:(p[1]*vh*scale+offY)*dpr});const byId={};ids.forEach((id,i)=>byId[id]=points[i]);const min=Number(confidenceInput.value);for(const [a,b] of connections){const A0=byId[a],B0=byId[b];if(!A0||!B0||Math.min(A0[3],A0[4],B0[3],B0[4])<min)continue;const A=xy(A0),B=xy(B0);ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);ctx.lineCap="round";ctx.lineWidth=2.4*dpr;ctx.strokeStyle="rgba(3,12,20,.82)";ctx.stroke();ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);ctx.lineWidth=1.15*dpr;ctx.strokeStyle="#65d6b3";ctx.stroke()}let count=0;points.forEach(p=>{if(!p||Math.min(p[3],p[4])<min)return;count++;const q=xy(p);ctx.beginPath();ctx.arc(q.x,q.y,3.0*dpr,0,Math.PI*2);ctx.fillStyle="#f8d36b";ctx.fill();ctx.lineWidth=1.1*dpr;ctx.strokeStyle="#07111d";ctx.stroke()});document.getElementById("visible").textContent=count+"/"+ids.length;drawAxis(video.currentTime)}
-async function analyze(){if(!videoReady||analyzing)return;analysisCancelled=false;analyzing=true;analyzeBtn.disabled=true;playBtn.disabled=true;csvBtn.disabled=true;cancelBtn.disabled=false;video.pause();video.controls=false;stopPlayback();samples=[];cycleResult=null;detectCyclesBtn.disabled=true;exportCyclesBtn.disabled=true;cycleSummary.textContent="Analizando vídeo…";cycleStatus.textContent="Al terminar el análisis podrás buscar patrones repetitivos.";drawCyclePlot();document.getElementById("mode").textContent="Analizando";const duration=video.duration,step=1/60,maxSide=960,scale=Math.min(1,maxSide/Math.max(video.videoWidth,video.videoHeight));processCanvas.width=Math.max(1,Math.round(video.videoWidth*scale));processCanvas.height=Math.max(1,Math.round(video.videoHeight*scale));const total=Math.ceil(duration/step),start=performance.now();let processed=0;try{await loadModel();for(let t=0;t<duration&&!analysisCancelled;t+=step){await waitForSeek(Math.min(t,Math.max(0,duration-.001)));pctx.drawImage(video,0,0,processCanvas.width,processCanvas.height);const ts=Math.max(1,Math.round(t*1000));const result=landmarker.detectForVideo(processCanvas,ts);samples.push({time:t,points:packLandmarks(result.landmarks?.[0]),world:packWorldLandmarks(result.worldLandmarks?.[0])});processed++;if(processed%5===0||processed===total){const pct=Math.min(100,processed/total*100);setStatus(`Analizando: ${pct.toFixed(0)}% · ${processed}/${total} muestras. El vídeo se reproducirá después a velocidad normal.`);document.getElementById("fps").textContent=(processed/Math.max(.001,(performance.now()-start)/1000)).toFixed(1);await new Promise(r=>setTimeout(r,0))}}await waitForSeek(0);if(!analysisCancelled){document.getElementById("mode").textContent="Listo";playBtn.disabled=false;csvBtn.disabled=samples.length===0;markAxisBtn.disabled=false;detectCyclesBtn.disabled=samples.length<30;cycleResult=null;drawCyclePlot();refreshYawControls();drawAt(0);setStatus(`Análisis terminado: ${samples.length} muestras. Ya puedes reproducir el vídeo a velocidad normal.`)}else{samples=[];document.getElementById("mode").textContent="Cancelado";setStatus("Análisis cancelado. Puedes volver a iniciarlo.")}}catch(e){setStatus("Error durante el análisis: "+e.message);document.getElementById("mode").textContent="Error"}finally{analyzing=false;cancelBtn.disabled=true;analyzeBtn.disabled=false;video.controls=true}}
+async function analyze(){if(!videoReady||analyzing)return;analysisCancelled=false;analyzing=true;analyzeBtn.disabled=true;playBtn.disabled=true;csvBtn.disabled=true;cancelBtn.disabled=false;video.pause();video.controls=false;stopPlayback();samples=[];cycleResult=null;cameraMotionSamples=[];cameraMotionBtn.disabled=true;cameraCsvBtn.disabled=true;cameraMotionSummary.textContent="Analizando vídeo…";cameraMotionStatus.textContent="La estimación del fondo estará disponible al terminar.";detectCyclesBtn.disabled=true;exportCyclesBtn.disabled=true;cycleSummary.textContent="Analizando vídeo…";cycleStatus.textContent="Al terminar el análisis podrás buscar patrones repetitivos.";drawCyclePlot();document.getElementById("mode").textContent="Analizando";const duration=video.duration,step=1/60,maxSide=960,scale=Math.min(1,maxSide/Math.max(video.videoWidth,video.videoHeight));processCanvas.width=Math.max(1,Math.round(video.videoWidth*scale));processCanvas.height=Math.max(1,Math.round(video.videoHeight*scale));const total=Math.ceil(duration/step),start=performance.now();let processed=0;try{await loadModel();for(let t=0;t<duration&&!analysisCancelled;t+=step){await waitForSeek(Math.min(t,Math.max(0,duration-.001)));pctx.drawImage(video,0,0,processCanvas.width,processCanvas.height);const ts=Math.max(1,Math.round(t*1000));const result=landmarker.detectForVideo(processCanvas,ts);samples.push({time:t,points:packLandmarks(result.landmarks?.[0]),world:packWorldLandmarks(result.worldLandmarks?.[0])});processed++;if(processed%5===0||processed===total){const pct=Math.min(100,processed/total*100);setStatus(`Analizando: ${pct.toFixed(0)}% · ${processed}/${total} muestras. El vídeo se reproducirá después a velocidad normal.`);document.getElementById("fps").textContent=(processed/Math.max(.001,(performance.now()-start)/1000)).toFixed(1);await new Promise(r=>setTimeout(r,0))}}await waitForSeek(0);if(!analysisCancelled){document.getElementById("mode").textContent="Listo";playBtn.disabled=false;csvBtn.disabled=samples.length===0;markAxisBtn.disabled=false;cameraMotionBtn.disabled=false;detectCyclesBtn.disabled=samples.length<30;cycleResult=null;drawCyclePlot();refreshYawControls();drawAt(0);setStatus(`Análisis terminado: ${samples.length} muestras. Ya puedes reproducir el vídeo a velocidad normal.`)}else{samples=[];document.getElementById("mode").textContent="Cancelado";setStatus("Análisis cancelado. Puedes volver a iniciarlo.")}}catch(e){setStatus("Error durante el análisis: "+e.message);document.getElementById("mode").textContent="Error"}finally{analyzing=false;cancelBtn.disabled=true;analyzeBtn.disabled=false;video.controls=true}}
 analyzeBtn.addEventListener("click",analyze);cancelBtn.addEventListener("click",()=>{analysisCancelled=true;cancelBtn.disabled=true;setStatus("Cancelando análisis…")});
 function findBracket(time){if(!samples.length)return null;let lo=0,hi=samples.length-1;while(lo<hi){const mid=(lo+hi+1)>>1;if(samples[mid].time<=time)lo=mid;else hi=mid-1}const a=samples[lo],b=samples[Math.min(lo+1,samples.length-1)],f=b.time>a.time?Math.max(0,Math.min(1,(time-a.time)/(b.time-a.time))):0;return {a,b,f}}
 function drawAt(time){const k=findBracket(time);if(!k){drawPacked(null);update3d(null);return}const points=unpackAndInterpolate(k.a.points,k.b.points,k.f);drawPacked(points);update3d(interpolateWorld(k.a.world,k.b.world,k.f),time,points)}
@@ -327,13 +342,95 @@ function exportAlignedCycles(){
     }
   }
   const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
-  a.href=url;a.download="kayak_pose_0_18_ciclos_alineados.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  a.href=url;a.download="kayak_pose_0_19_ciclos_alineados.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 exportCyclesBtn.addEventListener("click",exportAlignedCycles);
 
 window.addEventListener("resize",drawCyclePlot);
 
-csvBtn.addEventListener("click",()=>{if(!samples.length)return;const header=["time_seconds","landmark","x_normalized","y_normalized","z_model","visibility","presence","world_x_m","world_y_m","world_z_m","kayak_axis_angle_deg","kayak_stern_x","kayak_stern_y","kayak_cockpit_x","kayak_cockpit_y","kayak_bow_x","kayak_bow_y"],lines=[header.join(",")];samples.forEach(frame=>{const ax=getAxisAt(frame.time),angle=ax?Math.atan2(ax.bow.y-ax.stern.y,ax.bow.x-ax.stern.x)*180/Math.PI:"";frame.points?.forEach((p,i)=>{if(p){const w=frame.world?.[i];lines.push([frame.time.toFixed(4),names[i],p[0].toFixed(6),p[1].toFixed(6),p[2].toFixed(6),p[3].toFixed(4),p[4].toFixed(4),w?.[0]??"",w?.[1]??"",w?.[2]??"",angle,ax?.stern.x??"",ax?.stern.y??"",ax?.cockpit.x??"",ax?.cockpit.y??"",ax?.bow.x??"",ax?.bow.y??""].join(","))}})});const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="kayak_pose_0_18_kayak_reference.csv";a.click();URL.revokeObjectURL(url)});
+// Estimación 2D del movimiento aparente del fondo. Es un diagnóstico previo a SLAM, no una pose 3D de cámara.
+async function loadOpenCV(){
+  if(window.cv&&window.cv.Mat)return window.cv;
+  if(!window.__kayakOpenCVPromise){
+    window.__kayakOpenCVPromise=new Promise((resolve,reject)=>{
+      const script=document.createElement("script");script.async=true;script.src="https://docs.opencv.org/4.10.0/opencv.js";
+      script.onerror=()=>reject(new Error("No se pudo descargar OpenCV.js. Comprueba la conexión e inténtalo otra vez."));
+      script.onload=()=>{let tries=0;const wait=()=>{if(window.cv&&window.cv.Mat){resolve(window.cv);return}if(tries++>240){reject(new Error("OpenCV.js tardó demasiado en inicializarse en este dispositivo."));return}setTimeout(wait,50)};wait()};
+      document.head.appendChild(script);
+    });
+  }
+  return window.__kayakOpenCVPromise;
+}
+function nearestPoseSample(time){const k=findBracket(time);if(!k)return null;return k.f<.5?k.a:k.b}
+function makeBackgroundMask(cv,frame,time,w,h){
+  const mask=new cv.Mat(h,w,cv.CV_8UC1,new cv.Scalar(255));
+  const pts=[];
+  if(frame?.points)for(const p of frame.points){if(p&&Math.min(p[3]??1,p[4]??1)>.18)pts.push([p[0],p[1]])}
+  const ax=getAxisAt(time);if(ax){for(const p of [ax.stern,ax.cockpit,ax.bow])if(p)pts.push([p.x,p.y])}
+  if(pts.length){
+    let minX=1,minY=1,maxX=0,maxY=0;for(const p of pts){minX=Math.min(minX,p[0]);minY=Math.min(minY,p[1]);maxX=Math.max(maxX,p[0]);maxY=Math.max(maxY,p[1])}
+    const padX=Math.max(.055,(maxX-minX)*.65),padTop=Math.max(.07,(maxY-minY)*.45),padBottom=Math.max(.18,(maxY-minY)*.8);
+    const x1=Math.max(0,Math.floor((minX-padX)*w)),y1=Math.max(0,Math.floor((minY-padTop)*h)),x2=Math.min(w-1,Math.ceil((maxX+padX)*w)),y2=Math.min(h-1,Math.ceil((maxY+padBottom)*h));
+    cv.rectangle(mask,new cv.Point(x1,y1),new cv.Point(x2,y2),new cv.Scalar(0),-1);
+  }
+  return mask;
+}
+function median(values){if(!values.length)return null;const a=[...values].sort((x,y)=>x-y),m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2}
+async function estimateCameraMotion(){
+  if(!samples.length||estimatingCameraMotion)return;
+  estimatingCameraMotion=true;cameraMotionBtn.disabled=true;cameraCsvBtn.disabled=true;cameraMotionSamples=[];cameraMotionSummary.textContent="Preparando análisis…";cameraMotionStatus.textContent="Cargando el módulo de visión. En iPhone puede tardar un poco la primera vez.";
+  const originalTime=video.currentTime;video.pause();video.controls=false;stopPlayback();let cv=null,prevGray=null;
+  try{
+    cv=await loadOpenCV();
+    const maxSide=480,scale=Math.min(1,maxSide/Math.max(video.videoWidth,video.videoHeight));motionCanvas.width=Math.max(1,Math.round(video.videoWidth*scale));motionCanvas.height=Math.max(1,Math.round(video.videoHeight*scale));
+    const step=.25,total=Math.max(2,Math.ceil(video.duration/step));let index=0,previousFrame=null;
+    for(let t=0;t<video.duration;t+=step){
+      await waitForSeek(Math.min(t,Math.max(0,video.duration-.001)));motionCtx.drawImage(video,0,0,motionCanvas.width,motionCanvas.height);
+      const rgba=cv.imread(motionCanvas),gray=new cv.Mat();cv.cvtColor(rgba,gray,cv.COLOR_RGBA2GRAY);rgba.delete();
+      const pose=nearestPoseSample(t);
+      if(prevGray){
+        let mask=null,p0=null,p1=null,status=null,err=null,src=null,dst=null,H=null,inlierMask=null;
+        try{
+          mask=makeBackgroundMask(cv,previousFrame,t-step,motionCanvas.width,motionCanvas.height);
+          p0=new cv.Mat();cv.goodFeaturesToTrack(prevGray,p0,320,.012,7,mask);
+          let tracked=0,inliers=0,dx=[],dy=[],hvals=null;
+          if(p0.rows>=10){
+            p1=new cv.Mat();status=new cv.Mat();err=new cv.Mat();cv.calcOpticalFlowPyrLK(prevGray,gray,p0,p1,status,err,new cv.Size(21,21),3,new cv.TermCriteria(cv.TERM_CRITERIA_EPS|cv.TERM_CRITERIA_COUNT,30,.01),0,1e-4);
+            const a=[],b=[];for(let i=0;i<p0.rows;i++){if(status.data[i]!==1)continue;const x0=p0.data32F[i*2],y0=p0.data32F[i*2+1],x1=p1.data32F[i*2],y1=p1.data32F[i*2+1];if(x1<2||y1<2||x1>=motionCanvas.width-2||y1>=motionCanvas.height-2)continue;a.push(x0,y0);b.push(x1,y1)}
+            tracked=a.length/2;
+            if(tracked>=8){src=cv.matFromArray(tracked,1,cv.CV_32FC2,a);dst=cv.matFromArray(tracked,1,cv.CV_32FC2,b);inlierMask=new cv.Mat();H=cv.findHomography(src,dst,cv.RANSAC,3,inlierMask);
+              if(!H.empty()){
+                for(let i=0;i<tracked;i++)if(inlierMask.data[i]){inliers++;dx.push(b[i*2]-a[i*2]);dy.push(b[i*2+1]-a[i*2+1])}
+                const get=(r,c)=>H.doubleAt?H.doubleAt(r,c):H.floatAt(r,c),den=get(2,2)||1,h00=get(0,0)/den,h10=get(1,0)/den,h01=get(0,1)/den,h11=get(1,1)/den;
+                hvals={h00,h01,tx:get(0,2)/den,h10,h11,ty:get(1,2)/den,h20:get(2,0)/den,h21:get(2,1)/den,h22:1,rotation:Math.atan2(h10,h00)*180/Math.PI,scale:Math.sqrt(h00*h00+h10*h10)};
+              }
+            }
+          }
+          cameraMotionSamples.push({time:t,tracked,inliers,ratio:tracked?inliers/tracked:0,dx:median(dx),dy:median(dy),...hvals});
+        }finally{for(const m of [mask,p0,p1,status,err,src,dst,H,inlierMask])if(m){try{m.delete()}catch{}}}
+      }
+      if(prevGray)prevGray.delete();prevGray=gray;previousFrame=pose;index++;
+      cameraMotionStatus.textContent=`Estimando movimiento del fondo: ${Math.min(100,index/total*100).toFixed(0)}% · ${cameraMotionSamples.length} intervalos. No cierres esta pestaña.`;
+      await new Promise(r=>setTimeout(r,0));
+    }
+    if(prevGray){prevGray.delete();prevGray=null}
+    await waitForSeek(originalTime);
+    const valid=cameraMotionSamples.filter(x=>x.inliers>=8),ratios=valid.map(x=>x.ratio),medRatio=median(ratios);
+    cameraMotionSummary.textContent=`${valid.length}/${cameraMotionSamples.length} intervalos con homografía válida · mediana de puntos coherentes: ${medRatio===null?"—":(medRatio*100).toFixed(0)+"%"}.`;
+    cameraMotionStatus.textContent=valid.length>=cameraMotionSamples.length*.5?"Hay referencias visuales suficientes en buena parte del vídeo para seguir investigando el movimiento de cámara. Los desplazamientos exportados son del fondo en píxeles, no coordenadas 3D del dron.":"El fondo no ofrece suficientes puntos estables en muchos intervalos. Agua, reflejos, desenfoque o falta de orilla visible pueden explicar el resultado. Prueba con un vídeo que incluya más elementos estáticos del entorno.";
+    cameraCsvBtn.disabled=cameraMotionSamples.length===0;
+  }catch(e){cameraMotionStatus.textContent="No se pudo completar la estimación: "+e.message;cameraMotionSummary.textContent="Análisis de cámara no disponible.";if(prevGray)prevGray.delete()}
+  finally{try{await waitForSeek(originalTime)}catch{}video.controls=true;estimatingCameraMotion=false;cameraMotionBtn.disabled=!samples.length}
+}
+cameraMotionBtn.addEventListener("click",estimateCameraMotion);
+cameraCsvBtn.addEventListener("click",()=>{
+  if(!cameraMotionSamples.length)return;
+  const header=["time_seconds","tracked_points","ransac_inliers","inlier_ratio","background_median_dx_px","background_median_dy_px","homography_h00","homography_h01","homography_tx_px","homography_h10","homography_h11","homography_ty_px","homography_h20","homography_h21","homography_h22","image_rotation_deg","image_scale"];
+  const lines=[header.join(",")];for(const x of cameraMotionSamples)lines.push(header.map((k)=>{const key=({time_seconds:"time",tracked_points:"tracked",ransac_inliers:"inliers",inlier_ratio:"ratio",background_median_dx_px:"dx",background_median_dy_px:"dy",homography_h00:"h00",homography_h01:"h01",homography_tx_px:"tx",homography_h10:"h10",homography_h11:"h11",homography_ty_px:"ty",homography_h20:"h20",homography_h21:"h21",homography_h22:"h22",image_rotation_deg:"rotation",image_scale:"scale"})[k];const v=x[key];return v===null||v===undefined?"":typeof v==="number"?v.toFixed(6):v}).join(","));
+  const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="kayak_pose_0_19_movimiento_fondo.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+
+csvBtn.addEventListener("click",()=>{if(!samples.length)return;const header=["time_seconds","landmark","x_normalized","y_normalized","z_model","visibility","presence","world_x_m","world_y_m","world_z_m","kayak_axis_angle_deg","kayak_stern_x","kayak_stern_y","kayak_cockpit_x","kayak_cockpit_y","kayak_bow_x","kayak_bow_y"],lines=[header.join(",")];samples.forEach(frame=>{const ax=getAxisAt(frame.time),angle=ax?Math.atan2(ax.bow.y-ax.stern.y,ax.bow.x-ax.stern.x)*180/Math.PI:"";frame.points?.forEach((p,i)=>{if(p){const w=frame.world?.[i];lines.push([frame.time.toFixed(4),names[i],p[0].toFixed(6),p[1].toFixed(6),p[2].toFixed(6),p[3].toFixed(4),p[4].toFixed(4),w?.[0]??"",w?.[1]??"",w?.[2]??"",angle,ax?.stern.x??"",ax?.stern.y??"",ax?.cockpit.x??"",ax?.cockpit.y??"",ax?.bow.x??"",ax?.bow.y??""].join(","))}})});const blob=new Blob([lines.join("\n")],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="kayak_pose_0_19_kayak_reference.csv";a.click();URL.revokeObjectURL(url)});
 
 </script>
 </body>
