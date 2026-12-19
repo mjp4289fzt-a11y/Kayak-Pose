@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Kayak Pose 0.33</title>
+<title>Kayak Pose 0.35</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--muted:#9fb0c6;--line:#26364d;--accent:#65d6b3}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf4ff;font:15px system-ui,-apple-system,Segoe UI,sans-serif}
@@ -34,7 +34,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 </head>
 <body>
 <main>
-  <h1>Kayak Pose <span style="color:var(--accent)">0.33</span></h1>
+  <h1>Kayak Pose <span style="color:var(--accent)">0.35</span></h1>
   <p class="sub">Seguimiento del tren superior y primera visualización 3D experimental.</p>
 
   <section class="panel">
@@ -147,7 +147,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 
   <section class="panel">
     <b>Reconstrucción multivista 3D · método inspirado en DroCap</b>
-    <p class="hint">Combina fotogramas de la misma fase de palada. Estima una cámara ortográfica por observación, triangula articulaciones usando las distintas perspectivas y repite la estimación de cámara y pose de forma alternada. Aplica una restricción de proporciones corporales. Es experimental: no conoce la distancia focal ni la trayectoria métrica del dron.</p>
+    <p class="hint">Combina observaciones 2D de la misma fase entre ciclos. Ajusta iterativamente cámaras ortográficas y articulaciones 3D, reduce el peso de detecciones discordantes y aplica restricciones anatómicas y temporales suaves. Es experimental: no conoce la distancia focal ni la trayectoria métrica del dron.</p>
     <div class="row">
       <button id="runDrocapBtn" class="secondary" type="button" disabled>Reconstruir con todas las vistas</button>
       <button id="exportDrocapBtn" class="secondary" type="button" disabled>Exportar reconstrucción 3D</button>
@@ -169,7 +169,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   </section>
 
   <section class="panel">
-    <b>Qué cambia en esta versión (0.33)</b>
+    <b>Qué cambia en esta versión (0.35)</b>
     <ul class="hint">
       <li>El vídeo se analiza primero, a un ritmo independiente de la reproducción.</li>
       <li>Después se reproduce a velocidad normal y el esqueleto se sincroniza usando las marcas de tiempo guardadas.</li>
@@ -178,7 +178,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
       <li>Sin suavizado temporal para conservar la velocidad y amplitud del movimiento.</li>
       <li>Visualización centrada en cabeza, hombros, codos, muñecas y caderas; se excluyen las piernas.</li>
       <li>Líneas de conexión más finas que los puntos articulares.</li>
-      <li>Reconstrucción multivista experimental: estimación alternada de cámara y pose, triangulación por fases y restricción suave de segmentos.</li>
+      <li>Reconstrucción multivista experimental: ajuste iterativo conjunto de cámara y pose, triangulación robusta por fases, regularización temporal ligera y restricción anatómica.</li>
       <li>Visualización 3D experimental del esqueleto usando los puntos espaciales estimados por MediaPipe.</li>
       <li>Vista 3D interactiva que se sincroniza con la reproducción del vídeo.</li>
       <li>Marcado manual de popa, centro de bañera y proa en distintos instantes, con interpolación temporal.</li>
@@ -190,7 +190,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
       <li>Exportación de ciclos alineados por fase, con tiempo, número de ciclo, duración del ciclo, coordenadas articulares y ángulo 2D proyectado del eje del kayak cuando hay marcas manuales.</li>
       <li>CSV con coordenadas 2D, estimaciones espaciales 3D y orientación del eje del kayak en la imagen.</li>
     </ul>
-    <p class="hint"><b>Importante:</b> la orientación 3D de esta versión se corrige manualmente mediante ajustes guardados en instantes clave. La interpolación solo mantiene visualmente la continuidad entre esos ajustes: no reconstruye automáticamente el rumbo 3D ni separa el movimiento del dron y el giro real del kayak. Las coordenadas de MediaPipe siguen siendo estimaciones monoculares, no medidas biomecánicas calibradas. El análisis se guarda temporalmente en la memoria de esta página. Si la cierras o recargas, tendrás que analizar el vídeo otra vez. El análisis a 60 muestras/s intenta conservar cada instante de un vídeo de 60 FPS. La vista 3D usa estimaciones monoculares del modelo; esta estabilización reduce parte del giro aparente, pero no compensa por completo la órbita del dron, no está calibrada y no debe utilizarse como medición biomecánica real. La reconstrucción multivista 0.32 estima cámaras ortográficas por observación y alterna tres veces la estimación de cámara y pose para triangular articulaciones en fases equivalentes. Usa una restricción suave de longitudes de segmentos. Es una aproximación experimental inspirada en DroCap, no una reproducción exacta del algoritmo: no estima traslación métrica, focal ni escala absoluta; no es una medición biomecánica validada.</p>
+    <p class="hint"><b>Importante:</b> la orientación 3D de esta versión se corrige manualmente mediante ajustes guardados en instantes clave. La interpolación solo mantiene visualmente la continuidad entre esos ajustes: no reconstruye automáticamente el rumbo 3D ni separa el movimiento del dron y el giro real del kayak. Las coordenadas de MediaPipe siguen siendo estimaciones monoculares, no medidas biomecánicas calibradas. El análisis se guarda temporalmente en la memoria de esta página. Si la cierras o recargas, tendrás que analizar el vídeo otra vez. El análisis a 60 muestras/s intenta conservar cada instante de un vídeo de 60 FPS. La vista 3D usa estimaciones monoculares del modelo; esta estabilización reduce parte del giro aparente, pero no compensa por completo la órbita del dron, no está calibrada y no debe utilizarse como medición biomecánica real. La reconstrucción multivista 0.35 ajusta iterativamente cámaras ortográficas y articulaciones 3D a partir de observaciones 2D agrupadas por fase, con ponderación robusta de errores, regularización temporal ligera y restricción suave de longitudes. Es una aproximación experimental inspirada en DroCap, no una reproducción exacta del algoritmo: no estima traslación métrica, focal ni escala absoluta; no es una medición biomecánica validada.</p>
   </section>
 </main>
 
@@ -525,36 +525,47 @@ function estimateOrthoCamera(frame,pose){
   if(!frame?.points||!pose)return null;
   const hips=[frame.points[7],frame.points[8]];if(!hips[0]||!hips[1])return null;
   const cx=(hips[0][0]+hips[1][0])*.5,cy=(hips[0][1]+hips[1][1])*.5;
-  const A=[[0,0,0],[0,0,0],[0,0,0]],bx=[0,0,0],by=[0,0,0];let used=0;
-  for(let j=0;j<names.length;j++){
-    const X=pose[j],q=frame.points[j];if(!X||!q||!X.every(Number.isFinite))continue;
-    const conf=Math.max(.05,Math.min(1,Math.min(q[3]??0,q[4]??0)));if(conf<.30)continue;
-    for(let a=0;a<3;a++){bx[a]+=conf*X[a]*(q[0]-cx);by[a]+=conf*X[a]*(q[1]-cy);for(let b=0;b<3;b++)A[a][b]+=conf*X[a]*X[b]}
-    used++;
+  let weights=names.map((_,j)=>{const q=frame.points[j];return q?Math.min(1,Math.min(q[3]??0,q[4]??0)):0});
+  let rx=null,ry=null,sx=0,sy=0,used=0,rmse=null;
+  // Robust IRLS camera fit: low-confidence and badly reprojected joints lose influence.
+  for(let iter=0;iter<4;iter++){
+    const A=[[0,0,0],[0,0,0],[0,0,0]],bx=[0,0,0],by=[0,0,0];used=0;
+    for(let j=0;j<names.length;j++){
+      const X=pose[j],q=frame.points[j],w=weights[j];if(!X||!q||w<.12||!X.every(Number.isFinite))continue;
+      for(let a=0;a<3;a++){bx[a]+=w*X[a]*(q[0]-cx);by[a]+=w*X[a]*(q[1]-cy);for(let b=0;b<3;b++)A[a][b]+=w*X[a]*X[b]}used++;
+    }
+    if(used<5)return null;for(let a=0;a<3;a++)A[a][a]+=.0005;
+    const vx=solve3(A,bx),vy=solve3(A,by);if(!vx||!vy)return null;
+    sx=norm3(vx);sy=norm3(vy);if(sx<1e-5||sy<1e-5)return null;
+    rx=unit3(vx);const yy=vy.map((v,i)=>v-dot3(vy,rx)*rx[i]);ry=unit3(yy);if(!ry)return null;
+    const scale=(sx+sy)*.5,res=[];
+    for(let j=0;j<names.length;j++){const X=pose[j],q=frame.points[j];if(!X||!q)continue;const ex=cx+scale*dot3(rx,X)-q[0],ey=cy+scale*dot3(ry,X)-q[1];res.push({j,r:Math.hypot(ex,ey),base:Math.min(1,Math.min(q[3]??0,q[4]??0))})}
+    const med=median(res.map(x=>x.r))||.02,delta=Math.max(.012,med*1.8);res.forEach(x=>weights[x.j]=x.base*(x.r<=delta?1:delta/x.r));
+    rmse=Math.sqrt(res.reduce((a,x)=>a+x.r*x.r,0)/Math.max(1,res.length));
   }
-  if(used<5)return null;
-  for(let a=0;a<3;a++)A[a][a]+=.0005;
-  const vx=solve3(A,bx),vy=solve3(A,by);if(!vx||!vy)return null;
-  const sx=norm3(vx),sy=norm3(vy);if(sx<1e-5||sy<1e-5)return null;
-  const rx=unit3(vx);let yy=vy.map((v,i)=>v-dot3(vy,rx)*rx[i]);
-  const ry=unit3(yy);if(!ry)return null;
   const normal=unit3(cross3(rx,ry));if(!normal)return null;
-  const scale=(sx+sy)*.5;let err=0,errN=0;for(let j=0;j<names.length;j++){const X=pose[j],q=frame.points[j];if(!X||!q||Math.min(q[3]??0,q[4]??0)<.30)continue;const px=cx+scale*dot3(rx,X),py=cy+scale*dot3(ry,X);err+=(px-q[0])**2+(py-q[1])**2;errN+=2}
-  return {rx,ry,normal,scale,cx,cy,used,rmse:errN?Math.sqrt(err/errN):null};
+  return {rx,ry,normal,scale:(sx+sy)*.5,cx,cy,used,rmse};
 }
 function solveJointFromViews(observations,joint,prior){
-  const A=[[0,0,0],[0,0,0],[0,0,0]],b=[0,0,0];let n=0;
-  for(const o of observations){const q=o.frame.points?.[joint],cam=o.camera;if(!q||!cam)continue;
-    const conf=Math.max(.03,Math.min(1,Math.min(q[3]??0,q[4]??0)));if(conf<.30)continue;
-    for(const [axis,value] of [[cam.rx,(q[0]-cam.cx)/cam.scale],[cam.ry,(q[1]-cam.cy)/cam.scale]]){
-      for(let a=0;a<3;a++){b[a]+=conf*axis[a]*value;for(let c=0;c<3;c++)A[a][c]+=conf*axis[a]*axis[c]}
-    }n++;
+  let estimate=prior?.[joint]?.slice()||[0,0,0];
+  // Robust triangulation in the shared phase coordinate system.
+  for(let iter=0;iter<4;iter++){
+    const A=[[0,0,0],[0,0,0],[0,0,0]],b=[0,0,0];let used=0;const residuals=[];
+    for(const o of observations){const q=o.frame.points?.[joint],cam=o.camera;if(!q||!cam)continue;
+      const base=Math.min(1,Math.min(q[3]??0,q[4]??0));if(base<.20)continue;
+      const tx=(q[0]-cam.cx)/cam.scale,ty=(q[1]-cam.cy)/cam.scale;
+      const px=dot3(cam.rx,estimate),py=dot3(cam.ry,estimate),r=Math.hypot(px-tx,py-ty);
+      residuals.push({o,base,r,tx,ty});
+    }
+    if(residuals.length<2)return prior?.[joint]||null;
+    const cutoff=Math.max(.025,(median(residuals.map(x=>x.r))||.03)*2.0);
+    for(const x of residuals){const w=x.base*(x.r<=cutoff?1:cutoff/x.r);for(const [axis,value] of [[x.o.camera.rx,x.tx],[x.o.camera.ry,x.ty]])for(let a=0;a<3;a++){b[a]+=w*axis[a]*value;for(let c=0;c<3;c++)A[a][c]+=w*axis[a]*axis[c]}used++}
+    // Gauge-fixing prior: keeps the monocular scale/origin from drifting wildly.
+    const priorWeight=.018;if(prior?.[joint])for(let a=0;a<3;a++){A[a][a]+=priorWeight;b[a]+=priorWeight*prior[joint][a]}
+    for(let a=0;a<3;a++)A[a][a]+=.00002;
+    const next=solve3(A,b);if(!next)return prior?.[joint]||null;estimate=next;
   }
-  if(n<2)return prior?.[joint]||null;
-  // Weak monocular prior stabilizes poorly conditioned or nearly parallel views.
-  const priorWeight=.045;if(prior?.[joint])for(let a=0;a<3;a++){A[a][a]+=priorWeight;b[a]+=priorWeight*prior[joint][a]}
-  for(let a=0;a<3;a++)A[a][a]+=.00001;
-  return solve3(A,b);
+  return estimate;
 }
 function medianPose(poses){
   return names.map((_,j)=>{const valid=poses.map(p=>p?.[j]).filter(p=>p&&p.every(Number.isFinite));if(!valid.length)return null;return [0,1,2].map(k=>median(valid.map(p=>p[k])))});
@@ -593,16 +604,25 @@ function runDrocapReconstruction(){
       cycles.forEach(cycle=>bins.forEach((bin,bi)=>{const item=phaseFrames(cycle,bi);if(item)bin.items.push(item)}));
       const usable=bins.filter(b=>b.items.length>=2);if(usable.length<12)throw new Error('Hay muy pocas observaciones válidas en las fases del ciclo.');
       const poses=bins.map(bin=>medianPose(bin.items.map(x=>x.local)));
-      let allCameras=[],allCounts=[];
-      // Alternating camera/pose refinement, analogous in spirit to bundle adjustment.
-      for(let iteration=0;iteration<3;iteration++){
-        allCameras=[];allCounts=[];
+      let allCameras=[],allCounts=[],phaseObservations=[];
+      // Joint alternating refinement: camera fits use current 3D poses; each 3D joint is
+      // then re-estimated from all 2D views of that phase. Robust weights suppress outliers.
+      for(let iteration=0;iteration<8;iteration++){
+        allCameras=[];allCounts=[];phaseObservations=[];
         bins.forEach((bin,bi)=>{
           const observations=[];
           bin.items.forEach(item=>{const camera=estimateOrthoCamera(item.frame,poses[bi]);if(camera)observations.push({...item,camera})});
-          allCameras.push(...observations.map(o=>({time:o.frame.time,normal:o.camera.normal,angle:Math.atan2(o.camera.normal[2],o.camera.normal[0]),rmse:o.camera.rmse,used:o.camera.used})));allCounts[bi]=observations.length;
+          observations.sort((a,b)=>a.frame.time-b.frame.time);phaseObservations[bi]=observations;
+          allCameras.push(...observations.map(o=>({time:o.frame.time,normal:o.camera.normal,angle:Math.atan2(o.camera.normal[2],o.camera.normal[0]),rmse:o.camera.rmse,used:o.camera.used})));
+          allCounts[bi]=observations.length;
           if(observations.length>=2){const next=names.map((_,j)=>solveJointFromViews(observations,j,poses[bi]));poses[bi]=next}
         });
+        // Very light phase regularization suppresses isolated numerical jumps without
+        // averaging away the stroke: endpoints and missing joints are left untouched.
+        if(iteration>=2){const copy=poses.map(p=>p?.map(v=>v?.slice()??null));for(let bi=1;bi<poses.length-1;bi++)for(let j=0;j<names.length;j++){
+          const a=copy[bi-1]?.[j],b=copy[bi]?.[j],c=copy[bi+1]?.[j];if(!a||!b||!c)continue;
+          for(let k=0;k<3;k++)poses[bi][j][k]=b[k]+.035*((a[k]+c[k])*.5-b[k]);
+        }}
       }
       const targets=enforceBoneRatios(poses);
       const validCams=allCameras.filter(c=>c.normal&&Number.isFinite(c.angle));
@@ -626,7 +646,7 @@ runDrocapBtn.addEventListener('click',runDrocapReconstruction);
 exportDrocapBtn.addEventListener('click',()=>{
   if(!drocapResult)return;const rows=[['phase_percent','landmark','x_relative','y_relative','z_relative','camera_observations','estimated_view_spread_deg','median_reprojection_error_normalized']];
   drocapResult.poses.forEach((pose,i)=>pose?.forEach((p,j)=>{if(p)rows.push([i*5,names[j],p[0],p[1],p[2],drocapResult.observationCounts[i]??0,drocapResult.viewSpread,drocapResult.reprojectionError])}));
-  const csv=rows.map(r=>r.join(',')).join('\n'),blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='kayak_pose_0_33_reconstruccion_multivista.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const csv=rows.map(r=>r.join(',')).join('\n'),blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='kayak_pose_0_35_reconstruccion_multivista.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
 showVideoPoseBtn.addEventListener("click",()=>{atlasMode=false;hideAtlasGhosts();drawAt(video.currentTime);atlasStatus.textContent="Vista del vídeo restaurada. Los ciclos individuales siguen disponibles."});
 exportAtlasBtn.addEventListener("click",()=>{if(!multiViewAtlas)return;const rows=[["cycle_index","phase_percent","landmark","local_x","local_y","local_z"]];
