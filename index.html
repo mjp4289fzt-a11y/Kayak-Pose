@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Kayak Pose 0.35</title>
+<title>Kayak Pose 0.36</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--muted:#9fb0c6;--line:#26364d;--accent:#65d6b3}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf4ff;font:15px system-ui,-apple-system,Segoe UI,sans-serif}
@@ -123,8 +123,8 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   </section>
 
   <section class="panel">
-    <b>Reconstrucción por ciclos (experimental)</b>
-    <p class="hint">Cada ciclo se conserva por separado y se expresa respecto a su propia pelvis. Puedes ver una palada individual, superponer todos los ciclos o consultar la mediana. No se mezclan las articulaciones de distintas paladas para construir la vista individual.</p>
+    <b>Atlas de ciclos reconstruidos</b>
+    <p class="hint">Cuando existe una reconstrucción multivista, cada ciclo se extrae de esa solución 3D global y se ajusta con sus propias detecciones 2D. Todos los ciclos comparten el mismo sistema espacial; la profundidad se regulariza hacia la solución global.</p>
     <div class="row">
       <button id="buildAtlasBtn" class="secondary" type="button" disabled>Construir ciclos 3D</button>
       <button id="showVideoPoseBtn" class="secondary" type="button" disabled>Volver a pose del vídeo</button>
@@ -147,7 +147,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 
   <section class="panel">
     <b>Reconstrucción multivista 3D · método inspirado en DroCap</b>
-    <p class="hint">Combina observaciones 2D de la misma fase entre ciclos. Ajusta iterativamente cámaras ortográficas y articulaciones 3D, reduce el peso de detecciones discordantes y aplica restricciones anatómicas y temporales suaves. Es experimental: no conoce la distancia focal ni la trayectoria métrica del dron.</p>
+    <p class="hint">Optimiza una pose 3D común por fase usando observaciones 2D de varios ciclos. Después, el atlas extrae cada ciclo en el mismo sistema espacial y permite desviaciones apoyadas por sus propias detecciones 2D. Es experimental: no conoce la distancia focal ni la trayectoria métrica del dron.</p>
     <div class="row">
       <button id="runDrocapBtn" class="secondary" type="button" disabled>Reconstruir con todas las vistas</button>
       <button id="exportDrocapBtn" class="secondary" type="button" disabled>Exportar reconstrucción 3D</button>
@@ -456,7 +456,66 @@ function poseAtCyclePhase(cycle,phase){
   }
   return local;
 }
+function solveJointFromSingleView(observation,joint,priorPose){
+  const q=observation?.frame?.points?.[joint],cam=observation?.camera,prior=priorPose?.[joint];
+  if(!q||!cam||!prior||Math.min(q[3]??0,q[4]??0)<.18)return prior?.slice()||null;
+  const targetX=(q[0]-cam.cx)/cam.scale,targetY=(q[1]-cam.cy)/cam.scale;
+  const predictedX=dot3(cam.rx,prior),predictedY=dot3(cam.ry,prior);
+  const confidence=Math.min(1,Math.min(q[3]??0,q[4]??0));
+  const dataWeight=.65*confidence,priorWeight=2.8;
+  const A=[[0,0,0],[0,0,0],[0,0,0]],b=[0,0,0];
+  for(const [axis,target] of [[cam.rx,targetX],[cam.ry,targetY]])for(let a=0;a<3;a++){
+    b[a]+=dataWeight*axis[a]*target;
+    for(let c=0;c<3;c++)A[a][c]+=dataWeight*axis[a]*axis[c];
+  }
+  for(let a=0;a<3;a++){A[a][a]+=priorWeight;b[a]+=priorWeight*prior[a]+.00001;}
+  const adjusted=solve3(A,b);if(!adjusted)return prior.slice();
+  // Limit each cycle's deviation so a noisy 2D point cannot overturn the global 3D solution.
+  const delta=adjusted.map((v,k)=>v-prior[k]),len=norm3(delta),limit=.22;
+  if(len>limit)for(let k=0;k<3;k++)adjusted[k]=prior[k]+delta[k]*limit/len;
+  return adjusted;
+}
+function buildAtlasFromDrocap(){
+  if(!drocapResult?.poses||!drocapResult.phaseObservations){return false;}
+  const cycles=drocapResult.cyclesList||[];if(cycles.length<2)return false;
+  const phases=Array.from({length:21},(_,i)=>i*5);
+  const cyclesData=cycles.map((cycle,ci)=>{
+    const bins=phases.map((phase,bi)=>{
+      const obs=(drocapResult.phaseObservations[bi]||[]).find(o=>o.cycleIndex===ci);
+      const base=drocapResult.poses[bi];
+      if(!base)return {phase,pose:null};
+      if(!obs)return {phase,pose:base.map(p=>p?.slice()||null)};
+      const pose=names.map((_,j)=>solveJointFromSingleView(obs,j,base));
+      // Keep segment lengths close to the global solution, without forcing identical joint angles.
+      const edges=connections.map(([a,b])=>[ids.indexOf(a),ids.indexOf(b)]).filter(e=>e[0]>=0&&e[1]>=0);
+      for(let pass=0;pass<2;pass++)for(const [a,b] of edges){
+        const A=pose[a],B=pose[b],GA=base[a],GB=base[b];if(!A||!B||!GA||!GB)continue;
+        const target=norm3(GB.map((v,k)=>v-GA[k])),d=B.map((v,k)=>v-A[k]),len=norm3(d);if(len<1e-6||target<1e-5)continue;
+        const corr=(len-target)/len*.10;for(let k=0;k<3;k++)B[k]-=d[k]*corr;
+      }
+      return {phase,pose};
+    });
+    const total=bins.length*names.length,valid=bins.reduce((n,b)=>n+(b.pose||[]).filter(Boolean).length,0);
+    return {cycle,bins,quality:total?valid/total:0,valid,total};
+  });
+  const medianBins=phases.map(phase=>{
+    const perJoint=Array.from({length:names.length},()=>[]);
+    cyclesData.forEach(cd=>cd.bins.find(b=>b.phase===phase)?.pose?.forEach((p,j)=>{if(p&&p.every(Number.isFinite))perJoint[j].push(p)}));
+    const pose=[],stats=[];perJoint.forEach((pts,j)=>{if(!pts.length){pose[j]=null;stats[j]={count:0,spread:null};return;}
+      const center=[0,1,2].map(k=>median(pts.map(p=>p[k])));pose[j]=center;
+      stats[j]={count:pts.length,spread:median(pts.map(p=>norm3(p.map((v,k)=>v-center[k]))))};});
+    return {phase,pose,stats};
+  });
+  multiViewAtlas={cycles:cyclesData.length,cyclesData,medianBins,source:'drocap_global_shared_camera'};
+  atlasCycleSelect.innerHTML=cyclesData.map((cd,i)=>`<option value="${i}">Ciclo ${i+1} · ${(cd.quality*100).toFixed(0)} % puntos disponibles · ${cd.cycle.start.toFixed(2)}–${cd.cycle.end.toFixed(2)} s</option>`).join('');
+  atlasPhase.disabled=false;atlasViewMode.disabled=false;atlasCycleSelect.disabled=false;showVideoPoseBtn.disabled=false;exportAtlasBtn.disabled=false;
+  atlasPhase.value=0;atlasViewMode.value='individual';atlasCycleSelect.value='0';atlasMode=true;showAtlasPhase(0);
+  const avg=cyclesData.reduce((a,c)=>a+c.quality,0)/cyclesData.length;
+  atlasStatus.textContent=`Atlas derivado de la reconstrucción global: ${cyclesData.length} ciclos. Calidad de puntos media ${(avg*100).toFixed(0)} %. Sistema de coordenadas compartido; desviaciones individuales limitadas y profundidad regularizada hacia DroCap. No son mediciones métricas.`;
+  return true;
+}
 function buildMultiViewAtlas(){
+  if(drocapResult){if(buildAtlasFromDrocap())return;}
   drocapResult=null;exportDrocapBtn.disabled=true;
   if(!cycleResult||cycleResult.phases.length<3){atlasStatus.textContent="Necesitamos al menos dos ciclos completos para comparar.";return}
   const cycles=[];
@@ -488,7 +547,7 @@ function buildMultiViewAtlas(){
 }
 function showAtlasPhase(value){
   const phase=Math.max(0,Math.min(100,Number(value)||0));const binIndex=Math.round(phase/5);
-  if(drocapResult){atlasPhaseValue.textContent=`${binIndex*5} %`;atlasMode=true;renderLocalSkeleton(drocapResult.poses[binIndex]||null,`Reconstrucción multivista · fase ${binIndex*5} % · ${drocapResult.observationCounts[binIndex]} observaciones · iteración alternada cámara/pose`);return}
+  if(!multiViewAtlas&&drocapResult){atlasPhaseValue.textContent=`${binIndex*5} %`;atlasMode=true;renderLocalSkeleton(drocapResult.poses[binIndex]||null,`Reconstrucción multivista global · fase ${binIndex*5} % · ${drocapResult.observationCounts[binIndex]} observaciones`);return}
   if(!multiViewAtlas)return;const mode=atlasViewMode.value||"individual";const cycleIndex=Math.max(0,Math.min(multiViewAtlas.cyclesData.length-1,Number(atlasCycleSelect.value)||0));
   atlasPhaseValue.textContent=`${binIndex*5} %`;atlasMode=true;
   if(mode==="individual"){
@@ -601,7 +660,7 @@ function runDrocapReconstruction(){
   setTimeout(()=>{
     try{
       const bins=Array.from({length:21},(_,i)=>({phase:i*5,items:[]}));
-      cycles.forEach(cycle=>bins.forEach((bin,bi)=>{const item=phaseFrames(cycle,bi);if(item)bin.items.push(item)}));
+      cycles.forEach(cycle=>bins.forEach((bin,bi)=>{const item=phaseFrames(cycle,bi);if(item)bin.items.push({...item,cycleIndex:cycles.indexOf(cycle)})}));
       const usable=bins.filter(b=>b.items.length>=2);if(usable.length<12)throw new Error('Hay muy pocas observaciones válidas en las fases del ciclo.');
       const poses=bins.map(bin=>medianPose(bin.items.map(x=>x.local)));
       let allCameras=[],allCounts=[],phaseObservations=[];
@@ -633,11 +692,11 @@ function runDrocapReconstruction(){
       }
       const validPose=poses.filter(p=>p&&p.some(Boolean)).length;
       if(validPose<12)throw new Error('La solución no tiene suficientes fases 3D válidas. Comprueba que el cuerpo se detecta bien.');
-      drocapResult={poses,observationCounts:allCounts,cameras:validCams,boneTargets:targets,cycles:cycles.length,viewSpread:maxAngle,avgObs,reprojectionError:reproj};
+      drocapResult={poses,observationCounts:allCounts,cameras:validCams,boneTargets:targets,cycles:cycles.length,cyclesList:cycles,phaseObservations,viewSpread:maxAngle,avgObs,reprojectionError:reproj};
       multiViewAtlas=null;atlasMode=true;atlasPhase.disabled=false;atlasPhase.value=0;atlasPhaseValue.textContent='0 %';atlasViewMode.disabled=true;atlasCycleSelect.disabled=true;showVideoPoseBtn.disabled=false;exportDrocapBtn.disabled=false;showAtlasPhase(0);drawCameraPlot(validCams.map(c=>c.angle));
       const warning=maxAngle<12?' ADVERTENCIA: la diversidad angular estimada es baja; la profundidad será poco fiable.':maxAngle<25?' La diversidad angular es moderada.':' Hay diversidad angular útil entre las vistas.';
       drocapStatus.textContent=`Reconstrucción terminada: ${cycles.length} ciclos, ${validCams.length} estimaciones de cámara, ${avgObs.toFixed(1)} observaciones por fase y ${maxAngle.toFixed(0)}° de diversidad angular estimada y error de reproyección mediano ${(reproj*100).toFixed(2)} % de imagen.${warning} La escala sigue siendo relativa y el resultado requiere validación visual.`;
-      atlasStatus.textContent='La visualización 3D muestra ahora la reconstrucción multivista experimental. Usa el slider para recorrer las fases.';
+      atlasStatus.textContent='Reconstrucción global lista. Pulsa «Construir ciclos 3D» para extraer ciclos individuales desde esta misma solución espacial.';
     }catch(e){drocapStatus.textContent='No se pudo reconstruir: '+e.message;drawCameraPlot([])}
     finally{runDrocapBtn.disabled=false}
   },40);
@@ -646,7 +705,7 @@ runDrocapBtn.addEventListener('click',runDrocapReconstruction);
 exportDrocapBtn.addEventListener('click',()=>{
   if(!drocapResult)return;const rows=[['phase_percent','landmark','x_relative','y_relative','z_relative','camera_observations','estimated_view_spread_deg','median_reprojection_error_normalized']];
   drocapResult.poses.forEach((pose,i)=>pose?.forEach((p,j)=>{if(p)rows.push([i*5,names[j],p[0],p[1],p[2],drocapResult.observationCounts[i]??0,drocapResult.viewSpread,drocapResult.reprojectionError])}));
-  const csv=rows.map(r=>r.join(',')).join('\n'),blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='kayak_pose_0_35_reconstruccion_multivista.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const csv=rows.map(r=>r.join(',')).join('\n'),blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='kayak_pose_0_36_reconstruccion_multivista.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
 showVideoPoseBtn.addEventListener("click",()=>{atlasMode=false;hideAtlasGhosts();drawAt(video.currentTime);atlasStatus.textContent="Vista del vídeo restaurada. Los ciclos individuales siguen disponibles."});
 exportAtlasBtn.addEventListener("click",()=>{if(!multiViewAtlas)return;const rows=[["cycle_index","phase_percent","landmark","local_x","local_y","local_z"]];
